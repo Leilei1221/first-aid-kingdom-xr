@@ -20,6 +20,9 @@ python3 -m http.server 8790 --bind 127.0.0.1
 - `js/content.js`：所有文字。醫療句子逐字取自急救王國第三章已審核內容（檔內有標編號），不可自行改寫
 - `js/models.js`：立體模型（全部用程式畫）；貼片正確位置在 `targets`，依第三章 AED 圖示
 - `js/main.js`：流程與操作
+- `js/scenery.js`：港口場景（窗景、小物、路人、海浪聲），只是佈景，開始畫面可關掉
+- `js/bake.js`：合併不會動的零件，減輕眼鏡負擔
+- `assets/`：取自急救王國第三章的圖片
 - `vendor/`：Three.js 0.188.0（MIT）
 - `tools/xr_test.py`：模擬 Quest 3 的自動測試（`tools/vendor/iwer.min.js` 只給測試用，MIT）
 

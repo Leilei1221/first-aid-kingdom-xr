@@ -2,6 +2,7 @@
  * 眼鏡：WebXR immersive-ar（透視）。電腦：滑鼠預覽，流程完全相同。不登入、不連線、不存任何資料。 */
 import * as THREE from 'three';
 import {makeCasualty,makeCabinet,makeAed,makePad,makePanel,padOnSkin,nearest} from './models.js';
+import {makeScenery,seaSound,WIN} from './scenery.js';
 import {TEXT,VOICE} from './content.js';
 
 const $=id=>document.getElementById(id),V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -11,6 +12,7 @@ const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(62,innerWidth/i
 scene.add(new THREE.HemisphereLight('#ffffff','#8d8577',2.3));const sun=new THREE.DirectionalLight('#fff4e0',1.6);sun.position.set(1.5,4,1);scene.add(sun);
 
 const body=makeCasualty(),cab=makeCabinet(),aed=makeAed(),pads=[makePad('right'),makePad('left')],panel=makePanel();
+const port=makeScenery();port.g.visible=false;scene.add(port.g);let portOn=true,stopSea=null;
 scene.add(body.g,cab.g,aed.g,panel.g);pads.forEach(p=>scene.add(p.g));
 const ring=new THREE.Mesh(new THREE.RingGeometry(.05,.062,40),new THREE.MeshBasicMaterial({color:'#ffd34d',side:THREE.DoubleSide,depthTest:false,transparent:true}));ring.renderOrder=4;ring.visible=false;scene.add(ring);
 const cables=pads.map(()=>{const m=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({color:'#e8e4d8'}));m.visible=false;scene.add(m);return m;});
@@ -40,7 +42,7 @@ const say=(k,color)=>panel.set(TEXT[k],color);
 function goStep(s){step=s;if(TEXT[s])say(s);}
 function reset(){
   anims.clear();pointers.forEach(p=>{p.held=null;});started=0;wrongs=0;
-  body.g.visible=false;cab.g.visible=false;aed.g.visible=false;ring.visible=false;body.setShirt(0);cab.door.rotation.y=0;aed.lid.rotation.x=0;
+  body.g.visible=false;cab.g.visible=false;aed.g.visible=false;ring.visible=false;port.g.visible=false;body.setShirt(0);cab.door.rotation.y=0;aed.lid.rotation.x=0;
   aed.led.material.color.set('#5b6168');aed.btn.material.emissiveIntensity=0;for(const k in body.hints)body.hints[k].visible=false;
   pads.forEach((p,i)=>{scene.attach(p.g);p.g.visible=false;p.mesh.visible=true;P.get(p).state='hidden';if(P.get(p).skin){body.g.remove(P.get(p).skin);P.get(p).skin=null;}cables[i].visible=false;});
   panel.btn.visible=false;panelYaw=null;goStep('place');
@@ -51,18 +53,33 @@ const headPos=()=>camera.getWorldPosition(V()),headDir=()=>{const d=camera.getWo
 function floorPoint(ptr,max=3){const r=ptr.ray.ray;if(r.direction.y>-.05)return null;const q=r.at(-r.origin.y/r.direction.y,V());const h=headPos();h.y=0;const d=q.clone().sub(h);const L=THREE.MathUtils.clamp(d.length(),.9,max);return h.add(d.setLength(L)).setY(0);}
 function previewBody(ptr){const q=floorPoint(ptr);if(!q)return;const h=headPos();body.g.visible=true;body.g.position.copy(q);const d=h.setY(0).sub(q);body.g.rotation.y=Math.atan2(-d.z,d.x);}  /* 傷者左側（+x）朝向玩家 */
 let walls=[];
-function readWalls(frame){ /* 有做過房間設定時，取得牆面 */
+let readWalls=function(frame){ /* 有做過房間設定時，取得牆面 */
   const set=frame&&frame.detectedPlanes;if(!set||!set.size)return;const ref=renderer.xr.getReferenceSpace();walls=[];
   set.forEach(pl=>{if(pl.orientation!=='vertical')return;if(pl.semanticLabel&&pl.semanticLabel!=='wall')return;const pose=frame.getPose(pl.planeSpace,ref);if(!pose)return;
     const m=new THREE.Matrix4().fromArray(pose.transform.matrix),n=V().setFromMatrixColumn(m,1).setY(0).normalize(),c=V().setFromMatrixPosition(m);let half=0;
     const along=V(0,1,0).cross(n);pl.polygon.forEach(q=>{half=Math.max(half,Math.abs(V(q.x,q.y,q.z).applyMatrix4(m).sub(c).dot(along)));});walls.push({c,n,along,half});});
 }
-function placeCabinet(){
-  const h=headPos(),away=h.clone().sub(body.g.position).setY(0).normalize();let best=null;
+/* 找玩家某個方向上的真實牆面；沒有就回傳 null。room 是物件一半的寬度 */
+function findWall(h,dir,y,room,min){
+  let best=null;
   for(const w of walls){const n=w.n.clone();if(h.clone().sub(w.c).dot(n)<0)n.negate();
-    const q=h.clone().addScaledVector(n,-h.clone().sub(w.c).dot(n)),s=THREE.MathUtils.clamp(q.clone().sub(w.c).dot(w.along),-Math.max(0,w.half-.35),Math.max(0,w.half-.35));
-    const at=w.c.clone().addScaledVector(w.along,s);at.y=1.3;const d=at.clone().sub(h).setY(0),L=d.length();if(L<.6||L>5)continue;
-    const score=d.normalize().dot(away)-L*.05;if(!best||score>best.score)best={score,at,n};}
+    if(w.half<room)continue;
+    const t=-h.clone().sub(w.c).dot(n)/Math.min(-.2,dir.dot(n)),q=dir.dot(n)<-.2?h.clone().addScaledVector(dir,t):h.clone().addScaledVector(n,-h.clone().sub(w.c).dot(n));
+    const s=THREE.MathUtils.clamp(q.sub(w.c).dot(w.along),-(w.half-room),w.half-room);
+    const at=w.c.clone().addScaledVector(w.along,s);at.y=y;const d=at.clone().sub(h).setY(0),L=d.length();if(L<min||L>6)continue;
+    const score=d.normalize().dot(dir)-L*.05;if(!best||score>best.score)best={score,at,n};}
+  return best;
+}
+function placePort(){
+  port.g.visible=portOn;if(!portOn)return;const h=headPos(),dir=body.g.position.clone().sub(h).setY(0).normalize();
+  let w=findWall(h,dir,1.5,WIN.w/2+.1,1.2);if(w&&w.score<.55)w=null;
+  if(!w)w={at:body.g.position.clone().addScaledVector(dir,1.6).setY(1.5),n:dir.clone().negate()};
+  port.win.g.position.copy(w.at).addScaledVector(w.n,.03);port.win.g.rotation.y=Math.atan2(w.n.x,w.n.z);
+  port.place(body.g,Math.abs(w.at.clone().sub(body.g.position).setY(0).dot(w.n)));
+}
+function placeCabinet(){
+  const h=headPos(),away=h.clone().sub(body.g.position).setY(0).normalize();
+  let best=findWall(h,away,1.3,.35,.6);
   if(!best||best.score<-.3)best={at:h.clone().addScaledVector(away,1.7).setY(1.3),n:away.clone().negate()};
   cab.g.position.copy(best.at);cab.g.rotation.y=Math.atan2(best.n.x,best.n.z);cab.g.visible=true;
   cab.g.updateMatrixWorld();cab.g.attach(aed.g);aed.g.visible=true;aed.g.position.set(0,-.16,.1);aed.g.rotation.set(Math.PI/2,0,0);aed.g.position.set(0,-.02,.055);
@@ -123,7 +140,7 @@ const pointers=[];
 function press(ptr){
   if(!active)return;audio();
   if(ptr.held){if(ptr.kind==='mouse')release(ptr);return;}
-  if(step==='place'){previewBody(ptr);if(!body.g.visible)return;body.g.updateMatrixWorld(true);placeCabinet();started=performance.now();good();goStep('find');return;}
+  if(step==='place'){previewBody(ptr);if(!body.g.visible)return;body.g.updateMatrixWorld(true);placeCabinet();placePort();started=performance.now();good();goStep('find');return;}
   const h=pick(ptr);if(!h)return;if(h.it.grab)grab(ptr,h.it.grab);else h.it.act();
 }
 [0,1].forEach(i=>{const c=renderer.xr.getController(i);scene.add(c);
@@ -199,13 +216,14 @@ function tick(now,frame){
     if(L.positionX){L.positionX.value=h.x;L.positionY.value=h.y;L.positionZ.value=h.z;L.forwardX.value=d.x;L.forwardY.value=d.y;L.forwardZ.value=d.z;L.upX.value=0;L.upY.value=1;L.upZ.value=0;}
     if(pan.positionX){pan.positionX.value=c.x;pan.positionY.value=c.y;pan.positionZ.value=c.z;}tone(1180,0,.14,.5,pan);tone(1180,.2,.14,.5,pan);}
   cab.lamp.material.color.set(now%1300<450?'#ff8a1e':'#7a4a20');if(step==='power')aed.btn.material.emissiveIntensity=.35+.35*Math.sin(now/200);
+  if(port.g.visible)port.face(headPos());
   followPanel(dt);cables.forEach((_,i)=>cable(i));renderer.render(scene,camera);
 }
 renderer.setAnimationLoop(tick);reset();panel.g.visible=false;body.g.visible=false;room.visible=false;
 
 /* ---------- 開始畫面 ---------- */
-function begin(xr){active=true;panel.g.visible=true;panel.g.userData.init=false;room.visible=!xr;$('start').hidden=true;$('help').hidden=xr;reset();}
-function leave(){active=false;panel.g.visible=false;reset();room.visible=false;$('start').hidden=false;$('help').hidden=true;camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);}
+function begin(xr){active=true;portOn=$('port').checked;if(portOn&&ac)stopSea=seaSound(ac);panel.g.visible=true;panel.g.userData.init=false;room.visible=!xr;$('start').hidden=true;$('help').hidden=xr;reset();}
+function leave(){active=false;if(stopSea){stopSea();stopSea=null;}panel.g.visible=false;reset();room.visible=false;$('start').hidden=false;$('help').hidden=true;camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);}
 $('desk').onclick=()=>{audio();camera.position.set(0,1.6,.6);camera.rotation.set(-.35,0,0);begin(false);};
 $('back').onclick=leave;
 $('xr').onclick=async()=>{
@@ -216,4 +234,4 @@ $('xr').onclick=async()=>{
 };
 (async()=>{let ok=false;try{ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar');}catch(e){/* 當作不支援 */}
   $('xr').disabled=!ok;$('state').textContent=ok?'這副眼鏡可以使用透視模式。':'這台裝置沒有透視功能。請用 Quest 3 的瀏覽器打開，或先用滑鼠預覽。';document.body.dataset.ready='1';})();
-if(location.hash==='#debug')window.__xr={THREE,camera,body,cab,aed,pads,panel,P,get step(){return step;},get wrongs(){return wrongs;},get walls(){return walls;},padCenter,mouse,scene};
+if(location.hash==='#debug')window.__xr={THREE,camera,body,cab,aed,pads,panel,P,get step(){return step;},get wrongs(){return wrongs;},get walls(){return walls;},padCenter,mouse,scene,port,renderer,setWalls(w){walls=w;readWalls=()=>{};}};

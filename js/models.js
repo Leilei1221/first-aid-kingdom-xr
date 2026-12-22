@@ -1,6 +1,7 @@
 /* 立體模型：全部用程式畫，單位是公尺。 */
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from '../vendor/RoundedBoxGeometry.js';
+import {bake} from './bake.js';
 
 const GREEN='#148a4a',DARK='#0b5a31',CREAM='#f2ead6',SKIN='#d9a27c';
 const mat=(color,o={})=>new THREE.MeshStandardMaterial({color,roughness:.7,...o});
@@ -120,6 +121,7 @@ export function makeCasualty(){
   /* 正確位置：依第三章 AED 貼片圖示 */
   const targets={right:{th:-.42,z:-.4},left:{th:1.2,z:-.27}},hints={};
   for(const k in targets){const m=new THREE.Mesh(padOnSkin(targets[k].th,targets[k].z),new THREE.MeshBasicMaterial({color:'#2bff93',transparent:true,opacity:.45,depthWrite:false}));m.visible=false;g.add(m);hints[k]=m;}
+  bake(g,[torso,...half,...trim]);
   return {g,torso,setShirt,shirtHit,targets,hints};
 }
 
@@ -137,6 +139,7 @@ export function makeCabinet(){
     c.fillStyle=GREEN;rr(c,0,0,512,256,26);c.fill();heart(c,120,136,84,'#fff',GREEN);c.fillStyle='#fff';c.font='900 130px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('AED',350,138);})}));add(g,sign,0,H/2+.13,.03);
   const lamp=new THREE.Mesh(new THREE.SphereGeometry(.02,16,10),new THREE.MeshBasicMaterial({color:'#ff9a2e'}));add(g,lamp,.15,H/2+.03,.12);
   const doorHit=hitBox(g,W+.06,H+.06,.09,0,0,D+.02);
+  bake(door);bake(g,[door]);
   return {g,door,doorHit,lamp};
 }
 
@@ -156,6 +159,7 @@ export function makeAed(){
   const guide=new THREE.Mesh(new THREE.PlaneGeometry(.17,.19),new THREE.MeshBasicMaterial({map:canvasTex(460,512,(c,w,h)=>{c.fillStyle='#fff';c.fillRect(0,0,w,h);bodyIcon(c,w/2,h*.55,250);})}));
   guide.rotation.set(Math.PI/2,0,0);add(lid,guide,0,-.0012,.115);
   const hit=hitBox(g,.32,.15,.28,0,.06,0),powerHit=hitBox(g,.12,.05,.12,-.03,.1,.015);
+  bake(lid);bake(g,[lid,btn]);
   return {g,lid,btn,led,hit,powerHit};
 }
 export function makePad(which){

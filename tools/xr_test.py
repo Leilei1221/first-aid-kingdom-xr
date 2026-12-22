@@ -1,5 +1,5 @@
 """模擬 Quest 3 走完整個流程，再用滑鼠走一次。
-用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|pc]（不寫就兩段都跑，可同時各跑一段）"""
+用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|wall|pc]（不寫就全部跑，可同時各跑一段）"""
 import os, sys, pathlib
 from playwright.sync_api import sync_playwright
 OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'shots'); OUT.mkdir(exist_ok=True)
@@ -36,14 +36,15 @@ def run(p, args):
     step = lambda pg: pg.evaluate('__xr.step')
     def until(pg, s): pg.wait_for_function(f"__xr.step==='{s}'", timeout=15000)
 
-    if MODE != 'pc':
+    if MODE in ('all', 'xr'):
         # ---- 眼鏡 ----
         pg = page(True); ok('偵測到透視模式', pg.is_enabled('#xr')); pg.click('#xr')
         pg.evaluate(HELP); pg.wait_for_timeout(500); ok('進入放置步驟', step(pg) == 'place')
         W = lambda ms=400: pg.wait_for_timeout(ms)
         def click(): pg.evaluate('trig(1)'); W(250); pg.evaluate('trig(0)'); W(250)
         pg.evaluate('look([0,1.6,0],[0,.2,-1.5]);aimAt([.2,1.1,-.2],[0,0,-1.5])'); W(); pg.screenshot(path=OUT/'xr1_place.png')
-        click(); ok('放好傷者', step(pg) == 'find')
+        click(); ok('放好傷者', step(pg) == 'find'); W(1200); pg.evaluate('look([.3,1.6,.6],bpos(-1,.9,0))'); W(900); pg.screenshot(path=OUT/'xr1b_port.png')
+        ok('港口場景出現', pg.evaluate('__xr.port.g.visible')); print('   每格繪製次數', pg.evaluate('__xr.renderer.info.render.calls'), '三角形', pg.evaluate('__xr.renderer.info.render.triangles'))
         c = pg.evaluate('wpos(__xr.cab.g)'); ok('AED 在玩家背後', c[2] > 1, c)
         pg.evaluate('look([0,1.6,0],wpos(__xr.cab.g))'); until(pg, 'open'); W(700); pg.screenshot(path=OUT/'xr2_cabinet.png')
         pg.evaluate('aimAt([.2,1.2,.3],wpos(__xr.cab.doorHit))'); W(); click(); until(pg, 'take'); W(); pg.screenshot(path=OUT/'xr3_open.png')
@@ -65,7 +66,20 @@ def run(p, args):
         pg.evaluate('aimAt(bpos(.8,.9,-.3),wpos(__xr.panel.btnHit))'); W(); click(); ok('再玩一次回到開頭', step(pg) == 'place')
         pg.close()
 
-    if MODE != 'xr':
+    if MODE in ('all', 'wall'):
+        # 模擬做過房間設定：前後各一面真牆
+        pg = page(True); pg.click('#xr'); pg.evaluate(HELP); pg.wait_for_timeout(500)
+        pg.evaluate('''()=>{const V=(x,y,z)=>new __xr.THREE.Vector3(x,y,z);__xr.setWalls([{c:V(0,1.3,-3),n:V(0,0,1),along:V(1,0,0),half:2.5},{c:V(0,1.3,2.4),n:V(0,0,-1),along:V(1,0,0),half:2.5},{c:V(2.5,1.3,0),n:V(-1,0,0),along:V(0,0,1),half:2.5}]);look([0,1.6,0],[0,.2,-1.5]);aimAt([.2,1.1,-.2],[0,0,-1.5]);}''')
+        pg.wait_for_timeout(400); pg.evaluate('trig(1)'); pg.wait_for_timeout(300); pg.evaluate('trig(0)'); pg.wait_for_timeout(800)
+        w = pg.evaluate('wpos(__xr.port.win.g)'); c = pg.evaluate('wpos(__xr.cab.g)')
+        ok('窗開在前方的真牆', abs(w[2] + 2.97) < .02, w); ok('AED 箱掛在後方的真牆', abs(c[2] - 2.4) < .02, c)
+        ok('路人沒有穿牆', all(z > -2.9 for z in pg.evaluate('__xr.port.people.map(p=>wpos(p.g)[2])')))
+        pg.close()
+        # 關掉場景
+        pg = page(True); pg.uncheck('#port'); pg.click('#xr'); pg.evaluate(HELP); pg.wait_for_timeout(500)
+        pg.evaluate('look([0,1.6,0],[0,.2,-1.5]);aimAt([.2,1.1,-.2],[0,0,-1.5])'); pg.wait_for_timeout(400); pg.evaluate('trig(1)'); pg.wait_for_timeout(300)
+        ok('關掉場景後只有教室', step(pg) == 'find' and not pg.evaluate('__xr.port.g.visible')); pg.close()
+    if MODE in ('all', 'pc'):
         # ---- 滑鼠 ----
         pg = page(False); ok('電腦沒有透視時按鈕停用', not pg.is_enabled('#xr')); pg.screenshot(path=OUT/'pc0_start.png')
         pg.click('#desk'); pg.wait_for_timeout(500)
@@ -73,7 +87,7 @@ def run(p, args):
         def clk(e): x, y = pt(e); pg.mouse.move(x, y); pg.wait_for_timeout(200); pg.mouse.click(x, y); pg.wait_for_timeout(500)
         WP = lambda o: f'{o}.getWorldPosition(new T.Vector3())'
         cam = lambda pos, to: pg.evaluate("([p,e])=>{const T=__xr.THREE,b=(x,y,z)=>__xr.body.g.localToWorld(new T.Vector3(x,y,z));__xr.camera.position.copy(eval(p));__xr.camera.lookAt(eval(e));}", [pos, to]) or pg.wait_for_timeout(500)
-        pg.mouse.move(600, 520); pg.wait_for_timeout(300); pg.mouse.click(600, 520); ok('滑鼠：放好傷者', step(pg) == 'find')
+        pg.mouse.move(600, 520); pg.wait_for_timeout(300); pg.mouse.click(600, 520); ok('滑鼠：放好傷者', step(pg) == 'find'); pg.wait_for_timeout(800); pg.evaluate('__xr.camera.position.z+=1.2;__xr.camera.rotation.x=-.2'); pg.wait_for_timeout(600); pg.screenshot(path=OUT/'pc1_port.png'); pg.evaluate('__xr.camera.position.z-=1.2')
         cam('__xr.camera.position', WP('__xr.cab.g')); until(pg, 'open'); clk(WP('__xr.cab.doorHit')); until(pg, 'take'); clk(WP('__xr.aed.hit'))
         cam('b(1.1,1.2,-.3)', 'b(.1,0,-.35)'); clk('b(.6,0,-.5)'); until(pg, 'power'); clk(WP('__xr.aed.powerHit')); clk('b(0,.2,-.3)'); until(pg, 'pads'); pg.wait_for_timeout(1000)
         cam('b(1.15,1.25,-.35)', 'b(.4,0,-.4)'); pg.screenshot(path=OUT/'pc1_pads.png')
