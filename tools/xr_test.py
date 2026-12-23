@@ -1,5 +1,5 @@
 """模擬 Quest 3 走完整個流程，再用滑鼠走一次。
-用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza|cal]（不寫就全部跑，可同時各跑一段）"""
+用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza|cal|hand|near]（不寫就全部跑，可同時各跑一段）"""
 import os, sys, pathlib
 from playwright.sync_api import sync_playwright
 OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'shots'); OUT.mkdir(exist_ok=True)
@@ -160,6 +160,58 @@ def run(p, args):
         ok('AED 跟著移到傷者身邊', pg.evaluate("__xr.aed.g.position.distanceTo(new __xr.THREE.Vector3(...bpos(.62,0,-.62)))") < .01); pg.evaluate('look(bpos(1,1.1,-.3),bpos(0,.1,-.35))'); W(); pg.screenshot(path=OUT/'cal3_pads.png')
         pad(1, 'left'); ok('完成', step(pg) == 'done'); W(1200); pg.evaluate('aimAt(bpos(.8,.9,-.3),wpos(__xr.panel.btnHit))'); W(); click(); ok('下一位不用重點四點，直接確認', step(pg) == 'fit')
         click(); ok('下一位開始', step(pg) == 'find'); pg.close()
+    if MODE in ('all', 'hand'):
+        # 徒手：直接碰、抓、拉、按，不用射線也不用手把
+        pg = page(True); pg.check('#pRoom'); pg.evaluate("dev.primaryInputMode='hand'"); pg.click('#xr'); pg.evaluate(HELP); W = lambda ms=400: pg.wait_for_timeout(ms); W(600)
+        pg.evaluate("""()=>{const T=__xr.THREE;window.H=dev.hands.right;window.R=()=>__xr.pointers.find(p=>p.src&&p.src.hand&&p.src.handedness==='right');
+          window.pinch=v=>H.updatePinchValue(v);window.frames=n=>new Promise(r=>{const s=__xr.renderer.xr.getSession();const f=()=>n--?s.requestAnimationFrame(f):r();f();});
+          window.put=async(what,to)=>{for(let i=0;i<4;i++){const c=R().hand[what],p=H.position;p.set(p.x+to[0]-c.x,p.y+to[1]-c.y,p.z+to[2]-c.z);await frames(3);}return R().hand[what].distanceTo(new T.Vector3(...to));};
+          window.slide=async(what,a,b,n=12)=>{await put(what,a);const p=H.position,s=[p.x,p.y,p.z];for(let i=1;i<=n;i++){p.set(...s.map((v,j)=>v+(b[j]-a[j])*i/n));await frames(2);}};
+          window.aim=(from,to)=>{const m=new T.Matrix4().lookAt(new T.Vector3(...from),new T.Vector3(...to),new T.Vector3(0,1,0)),q=new T.Quaternion().setFromRotationMatrix(m);H.quaternion.set(q.x,q.y,q.z,q.w);H.position.set(...from);};
+          window.off3=(p,d)=>p.map((v,i)=>v+d[i]);look([0,1.6,0],[0,.2,-1.5]);aim([.2,1.1,-.2],[0,0,-1.5]);}""")
+        W(); ok('看到雙手', pg.evaluate('R().hand.ok&&R().hand.g.visible')); ok('張開手不算握住', not pg.evaluate('R().hand.closed'))
+        pg.evaluate('pinch(1)'); W(300); ok('捏合算握住', pg.evaluate('R().hand.closed')); pg.evaluate('pinch(0)'); W(300); ok('捏合可以放好傷者', step(pg) == 'find')
+        r = pg.evaluate("""()=>{const T=__xr.THREE,mk=(c,ic)=>k=>{if(k==='wrist')return new T.Vector3();if(k.startsWith('thumb'))return new T.Vector3(.09,0,-.03);const f=k.startsWith('index')?ic:c;if(k.endsWith('metacarpal'))return new T.Vector3(0,0,-.03);if(k.endsWith('tip'))return new T.Vector3(0,0,-.03-f*.095);return new T.Vector3(0,0,-.095);};
+          return [__xr.gripping(mk(.65,.7),false),__xr.gripping(mk(1.4,1.4),false),__xr.gripping(mk(.65,1.8),false)].map(g=>g.pinch||g.fist);}""")
+        ok('握拳算、放鬆不算、只伸食指不算', r == [True, False, False], r)
+        CAB = lambda x, y, z: pg.evaluate("p=>__xr.cab.g.localToWorld(new __xr.THREE.Vector3(...p)).toArray()", [x, y, z])
+        pg.evaluate('p=>look(p,wpos(__xr.cab.g))', CAB(.1, .3, .75)); until(pg, 'open'); pg.evaluate('p=>put("tip",p)', CAB(.1, 0, .45)); W(); ok('手還沒碰到門不會開', step(pg) == 'open'); pg.screenshot(path=OUT/'hand1_door.png')
+        pg.evaluate('p=>put("tip",p)', CAB(.1, 0, .24)); until(pg, 'take'); ok('碰一下箱門就打開', True)
+        pg.evaluate('put("grasp",wpos(__xr.aed.hit))'); W(); ok('還沒握住不會拿起來', not pg.evaluate('!!R().held')); pg.evaluate('pinch(1)'); W(500); ok('握住就拿起 AED', pg.evaluate('R().held===__xr.aed')); pg.screenshot(path=OUT/'hand2_aed.png')
+        # 手暫時離開鏡頭
+        pg.evaluate('H.connected=false'); W(600); ok('手短暫看不到時 AED 不會掉', pg.evaluate('__xr.pointers.some(p=>p.held===__xr.aed)') and step(pg) == 'take'); pg.evaluate('H.connected=true;pinch(1)'); W(700); ok('手回來後還拿著', pg.evaluate('R().held===__xr.aed'))
+        pg.evaluate('look(bpos(.95,.95,-.3),bpos(0,.1,-.35));put("grasp",bpos(.7,.35,-.5))'); W(700); pg.evaluate('pinch(0)'); until(pg, 'power'); W(); ok('張開手放下 AED', True)
+        BT = lambda x, y, z: pg.evaluate("p=>__xr.aed.g.localToWorld(new __xr.THREE.Vector3(...p)).toArray()", [x, y, z])
+        pg.evaluate('([a,b])=>slide("tip",a,b)', [BT(-.25, .085, .015), BT(.2, .085, .015)]); W(); ok('手從旁邊揮過不會誤按', step(pg) == 'power')
+        pg.evaluate('([a,b])=>slide("tip",a,b)', [BT(-.03, .16, .015), BT(-.03, .1, .015)]); W(); ok('手指停在按鈕上方不算', step(pg) == 'power'); pg.screenshot(path=OUT/'hand3_power.png')
+        pg.evaluate('([a,b])=>slide("tip",a,b)', [BT(-.03, .13, .015), BT(-.03, .082, .015)]); until(pg, 'shirt'); ok('食指按到底就開機', True)
+        def pull(dx):
+            pg.evaluate('put("grasp",bpos(.02,.24,-.3))'); W(); pg.evaluate('pinch(1)'); W(300); pg.evaluate('d=>slide("grasp",bpos(.02,.24,-.3),bpos(.02+d,.26,-.3))', dx); W(300)
+        pull(.07); ok('抓住衣服', pg.evaluate('!!R().pull')); pg.evaluate('pinch(0)'); W(700); ok('拉一點就放開，衣服回去', step(pg) == 'shirt')
+        pull(.2); until(pg, 'pads'); pg.evaluate('pinch(0)'); ok('往旁邊拉開衣服', True); W(1200); pg.screenshot(path=OUT/'hand4_pads.png')
+        def pad(i, to, stay=1000):
+            pg.wait_for_function(f"__xr.P.get(__xr.pads[{i}]).state==='home'"); pg.evaluate(f'put("grasp",wpos(__xr.pads[{i}].g))'); W(); pg.evaluate('pinch(1)'); W(400); ok('捏起貼片', pg.evaluate(f'R().held===__xr.pads[{i}]'))
+            # 移到胸口上方 20 公分，再往下貼；手指比貼片中心後面一點
+            pg.evaluate("t=>{const p=tpos(t);return put('grasp',[p[0],p[1]+.2,p[2]]);}", to); W(300); pg.screenshot(path=OUT/f'hand5_hold{i}.png')
+            pg.evaluate("t=>{const p=tpos(t),d=R().hand.dir;return put('grasp',[p[0]-d.x*.04,p[1]-d.y*.04,p[2]-d.z*.04]);}", to); W(stay)
+        pad(0, 'left'); ok('貼錯位置會退回，不用放手', pg.evaluate('__xr.wrongs') == 1 and not pg.evaluate('!!R().held')); pg.evaluate('pinch(0)'); W(600)
+        pad(0, 'right'); ok('停一下自動黏上', pg.evaluate('__xr.P.get(__xr.pads[0]).state') == 'on'); pg.evaluate('pinch(0)'); W(300); pg.screenshot(path=OUT/'hand6_one.png')
+        pad(1, 'left'); ok('兩片貼好、完成', step(pg) == 'done' and pg.evaluate('__xr.wrongs') == 1); pg.evaluate('pinch(0)'); W(2500); pg.screenshot(path=OUT/'hand7_done.png')
+        d = pg.evaluate('__xr.panel.btnHit.getWorldPosition(new __xr.THREE.Vector3()).distanceTo(__xr.camera.getWorldPosition(new __xr.THREE.Vector3()))'); ok('「再玩一次」手碰得到', d < .7, d)
+        PB = lambda z: pg.evaluate("z=>__xr.panel.btn.localToWorld(new __xr.THREE.Vector3(0,0,z)).toArray()", z)
+        pg.evaluate('([a,b])=>slide("tip",a,b)', [PB(.1), PB(-.02)]); W(); ok('手指按「再玩一次」', step(pg) == 'place'); pg.close()
+    if MODE in ('all', 'near'):
+        # 手把靠近直接操作：側邊鍵抓、碰門、前端按按鈕、拉衣服
+        pg = page(True); pg.check('#pRoom'); pg.click('#xr'); pg.evaluate(HELP); W = lambda ms=400: pg.wait_for_timeout(ms); W(600)
+        pg.evaluate("""()=>{window.sq=v=>dev.controllers.right.updateButtonValue('squeeze',v);window.at=p=>dev.controllers.right.position.set(...p);window.glide=async(a,b)=>{for(let i=0;i<=15;i++){at(a.map((v,j)=>v+(b[j]-v)*i/15));await new Promise(r=>setTimeout(r,40));}};look([0,1.6,0],[0,.2,-1.5]);aimAt([.2,1.1,-.2],[0,0,-1.5]);}""")
+        W(); pg.evaluate('trig(1)'); W(250); pg.evaluate('trig(0)'); until(pg, 'find')
+        L = lambda o, *q: pg.evaluate(f"q=>__xr.{o}.localToWorld(new __xr.THREE.Vector3(...q)).toArray()", list(q))
+        pg.evaluate('p=>look(p,wpos(__xr.cab.g))', L('cab.g', .1, .3, .75)); until(pg, 'open'); pg.evaluate('([p,c])=>aimAt(p,c)', [L('cab.g', .1, 0, .24), L('cab.g', .1, 0, 0)]); until(pg, 'take'); ok('手把碰門就開', True)
+        pg.evaluate('at(wpos(__xr.aed.hit))'); W(); pg.evaluate('sq(1)'); W(); ok('側邊鍵拿起 AED，箱子沒被搬動', pg.evaluate('__xr.pointers.some(p=>p.held===__xr.aed&&!p.moveCab)'))
+        pg.evaluate('look(bpos(.95,.95,-.3),bpos(0,.1,-.35));aimAt(bpos(.8,.5,-.4),bpos(.6,.1,-.5))'); W(700); pg.evaluate('sq(0)'); until(pg, 'power'); W()
+        pg.evaluate('([a,b])=>glide(a,b)', [L('aed.g', -.03, .14, .015), L('aed.g', -.03, .07, .015)]); ok('手把前端按開機', step(pg) == 'shirt')
+        a, b2 = L('body.g', .02, .24, -.3), L('body.g', .22, .26, -.3); pg.evaluate('p=>at(p)', a); W(); pg.evaluate('trig(1)'); W(300); ok('靠近按扳機是抓住衣服，不是直接打開', step(pg) == 'shirt'); pg.evaluate('([a,b])=>glide(a,b)', [a, b2]); until(pg, 'pads'); pg.evaluate('trig(0)'); ok('手把拉開衣服', True); W(1000)
+        pg.evaluate('at(wpos(__xr.pads[0].g))'); W(); pg.evaluate('sq(1)'); W(); ok('側邊鍵拿起貼片', pg.evaluate('__xr.pointers.some(p=>p.held===__xr.pads[0])')); pg.evaluate("(()=>{const p=tpos('right');aimAt([p[0],p[1]+.1,p[2]+.001],p)})()"); W(1300); ok('手把也會自動黏上', pg.evaluate('__xr.P.get(__xr.pads[0]).state') == 'on'); pg.close()
     ok('沒有程式錯誤', not errs, errs[:5]); b.close()
 with sync_playwright() as p: run(p, sys.argv)
 print(f'全部通過，共 {n} 項')

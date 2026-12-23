@@ -7,6 +7,7 @@ import {makeScenery,seaSound,WIN} from './scenery.js';
 import {makePlaza,PLAZA_R} from './plaza.js';
 import {TEXT,VOICE} from './content.js';
 import {fit,marks} from './calib.js';
+import {makeHand,gripping} from './hands.js';
 
 const $=id=>document.getElementById(id),V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
@@ -39,12 +40,13 @@ function anim(sec,fn,end){const a={t:0,sec,fn,end};anims.add(a);return a;}
 function moveTo(o,pos,quat,sec=.35,end){const p0=o.position.clone(),q0=o.quaternion.clone();return anim(sec,k=>{o.position.lerpVectors(p0,pos,k);o.quaternion.slerpQuaternions(q0,quat,k);},end);}
 
 /* ---------- 狀態 ---------- */
+const BTN_Y=aed.btn.position.y;let shirtBack=null,panelStay=0;
 let step='idle',started=0,wrongs=0,active=false;
 const P=new Map(pads.map(p=>[p,{state:'hidden'}]));
 const say=(k,color)=>panel.set(TEXT[k],color);
 function goStep(s){step=s;if(TEXT[s])say(s);}
 function reset(){
-  anims.clear();pointers.forEach(p=>{p.held=null;});started=0;wrongs=0;
+  anims.clear();pointers.forEach(p=>{p.held=p.pull=p.over=null;p.armed=false;});shirtBack=null;aed.btn.position.y=BTN_Y;panelStay=0;started=0;wrongs=0;
   body.g.visible=false;cab.g.visible=false;aed.g.visible=false;ring.visible=false;port.g.visible=false;body.setShirt(0);cab.door.rotation.y=0;aed.lid.rotation.x=0;
   aed.led.material.color.set('#5b6168');aed.btn.material.emissiveIntensity=0;for(const k in body.hints)body.hints[k].visible=false;
   pads.forEach((p,i)=>{scene.attach(p.g);p.g.visible=false;p.mesh.visible=true;P.get(p).state='hidden';if(P.get(p).skin){body.g.remove(P.get(p).skin);P.get(p).skin=null;}cables[i].visible=false;});
@@ -101,7 +103,7 @@ function confirmFit(){
     pads.forEach((p,i)=>{const st=P.get(p).state;if(st==='home'){const h=padHome(i);p.g.position.copy(h.p);p.g.quaternion.copy(h.q);}else if(st==='on'){const t=body.targets[p.which];p.g.position.copy(body.g.localToWorld(nearest(padCenter(t)).p.clone()));}});}
   goStep(s);
 }
-const canCal=()=>manikin&&step!=='opening'&&step!=='done'&&!anims.size&&!pointers.some(p=>p.held);
+const canCal=()=>manikin&&step!=='opening'&&step!=='done'&&!anims.size&&!pointers.some(p=>p.held||p.pull);
 const inward=(w,h)=>{const n=w.n.clone();return h.clone().sub(w.c).setY(0).dot(n)<0?n.negate():n;};  /* 牆面朝玩家這一側的方向 */
 /* 這個點離每一面牆都有 r 以上，而且和玩家在牆的同一側 */
 function inRoom(p,r){const h=headPos();return walls.every(w=>{const v=p.clone().sub(w.c).setY(0);const d=v.dot(inward(w,h));return d>=r||Math.abs(v.dot(w.along))>w.half+r+Math.max(0,-d);});}
@@ -145,29 +147,79 @@ function padHome(i){const p=aed.g.localToWorld(V(i?-.065:.065,.012,.2)),q=aed.g.
 
 /* ---------- 可以點的東西 ---------- */
 const items=[
-  {hit:cab.doorHit,on:()=>step==='find'||step==='open',act(){good();goStep('opening');anim(.7,k=>{cab.door.rotation.y=-1.95*k;},()=>goStep('take'));}},
-  {hit:aed.hit,on:()=>step==='take',grab:'aed'},
-  {hit:aed.powerHit,on:()=>step==='power',act(){good();aed.led.material.color.set('#3dff8f');aed.btn.material.emissiveIntensity=.6;goStep('shirt');}},
-  {hit:body.shirtHit,on:()=>step==='shirt',act(){tone(330,0,.2,.08);goStep('opening');anim(.7,k=>body.setShirt(k),()=>{pads.forEach((p,i)=>{const h=padHome(i);p.g.position.copy(aed.g.position);p.g.position.y+=.1;p.g.quaternion.copy(h.q);p.g.visible=true;P.get(p).state='home';moveTo(p.g,h.p,h.q,.5);cables[i].visible=true;});goStep('pads');voice(VOICE.pads);});}},
-  ...pads.map(p=>({hit:p.hit,on:()=>step==='pads'&&P.get(p).state==='home',grab:p})),
-  {hit:panel.btnHit,on:()=>step==='done',act(){reset();}}
+  {hit:cab.doorHit,touch:.03,on:()=>step==='find'||step==='open',act(){good();goStep('opening');anim(.7,k=>{cab.door.rotation.y=-1.95*k;},()=>goStep('take'));}},
+  {hit:aed.hit,reach:.09,on:()=>step==='take'&&!pointers.some(p=>p.held===aed),grab:'aed'},
+  {hit:aed.powerHit,push:{o:aed.g,x:-.03,y:.015,rx:.06,ry:.06,flat:true,top:.088,deep:.007},on:()=>step==='power',act(){good();aed.led.material.color.set('#3dff8f');aed.btn.material.emissiveIntensity=.6;goStep('shirt');}},
+  {hit:body.shirtHit,reach:.05,pull:true,on:()=>step==='shirt'&&!pointers.some(p=>p.pull),act(){openShirt(0);}},
+  ...pads.map(p=>({hit:p.hit,on:()=>step==='pads'&&P.get(p).state==='home',grab:p,reach:.045})),
+  {hit:panel.btnHit,push:{o:panel.btn,x:0,y:0,rx:.2,ry:.07,top:0,deep:.004},on:()=>step==='done',act(){reset();}}
 ];
+/* 衣服已經拉開 k0，接著自己滑到全開 */
+function openShirt(k0){
+  tone(330,0,.2,.08);if(shirtBack){anims.delete(shirtBack);shirtBack=null;}goStep('opening');
+  anim(.7*(1-k0)+.05,k=>body.setShirt(k0+(1-k0)*k),()=>{pads.forEach((p,i)=>{const h=padHome(i);p.g.position.copy(aed.g.position);p.g.position.y+=.1;p.g.quaternion.copy(h.q);p.g.visible=true;P.get(p).state='home';moveTo(p.g,h.p,h.q,.5);cables[i].visible=true;});goStep('pads');voice(VOICE.pads);});
+}
+/* ---------- 手（或手把）直接去碰、去抓、去按 ---------- */
+const isHand=ptr=>!!ptr.src?.hand;
+const tipOf=ptr=>isHand(ptr)?ptr.hand.tip:ptr.ray.ray.origin,graspOf=ptr=>isHand(ptr)?ptr.hand.grasp:ptr.ray.ray.origin;
+const closed=ptr=>ptr.sel||ptr.sq||(isHand(ptr)&&ptr.hand.closed);
+/* 點到感應盒表面的距離，盒內是 0 */
+function boxDist(hit,p){const q=hit.worldToLocal(p.clone()),b=hit.geometry.parameters,h=V(b.width/2,b.height/2,b.depth/2);return hit.localToWorld(q.clone().clamp(h.clone().negate(),h)).distanceTo(p);}
+function nearItem(ptr){
+  if(ptr.kind!=='xr'||(isHand(ptr)&&!ptr.hand.ok))return null;let best=null,bd=9;
+  for(const it of items)if(it.reach&&it.on()){const d=boxDist(it.hit,graspOf(ptr));if(d>=it.reach)continue;const c=it.hit.getWorldPosition(V()).distanceTo(graspOf(ptr));if(c<bd){bd=c;best=it;}}
+  return best;
+}
+/* 按鈕：手指要先在按鈕上方，再往下按到底；從旁邊揮過不算 */
+function pushing(ptr){
+  aed.btn.position.y=Math.min(BTN_Y,aed.btn.position.y+.002);
+  if(ptr.held||ptr.pull||(isHand(ptr)&&!ptr.hand.ok)){ptr.armed=false;return;}
+  const it=items.find(i=>i.push&&i.on());if(!it){ptr.armed=false;return;}
+  const u=it.push,q=u.o.worldToLocal(tipOf(ptr).clone()),y=u.flat?q.z:q.y,h=(u.flat?q.y:q.z)-u.top-(isHand(ptr)?.007:0)/u.o.getWorldScale(V()).x;
+  if(Math.abs(q.x-u.x)>u.rx||Math.abs(y-u.y)>u.ry||h>.12){ptr.armed=false;return;}
+  if(h>.008){ptr.armed=it;return;}
+  if(ptr.armed!==it)return;
+  if(u.flat)aed.btn.position.y=BTN_Y+Math.max(-.009,Math.min(0,h));
+  if(h<-u.deep){ptr.armed=false;pulse(ptr,.8,50);it.act();}
+}
+function touching(ptr){
+  if(ptr.held||ptr.pull||ptr.moveCab||(isHand(ptr)&&!ptr.hand.ok))return;
+  const it=items.find(i=>i.touch&&i.on());if(it&&Math.min(boxDist(it.hit,tipOf(ptr)),boxDist(it.hit,graspOf(ptr)))<it.touch){pulse(ptr,.6,40);it.act();}
+}
+/* 握住的那一刻，手邊有東西就拿起來 */
+function gripStep(ptr,now){
+  const c=closed(ptr);if(c&&!ptr.was)ptr.since=now;ptr.was=c;if(c)ptr.openAt=0;else ptr.openAt=ptr.openAt||now;
+  const let_go=!c&&now-ptr.openAt>(isHand(ptr)?(now-ptr.back<800?400:90):0);
+  if(ptr.held){if(ptr.by==='near'&&let_go)release(ptr);return;}
+  if(ptr.pull){if(c)ptr.k=Math.min(1,graspOf(ptr).distanceTo(ptr.pull)/.2);const k=ptr.k;  /* 張開手指時捏的位置會跳，只看握著的時候 */
+    if(k>=.7){ptr.pull=null;pulse(ptr,.7,60);openShirt(k);}
+    else if(let_go){ptr.pull=null;shirtBack=anim(.3,t=>body.setShirt(k*(1-t)),()=>{shirtBack=null;});say('pull','#ffb35c');}
+    else body.setShirt(k);return;}
+  if(!c||now-ptr.since>300||ptr.moveCab)return;const it=nearItem(ptr);if(!it)return;ptr.since=-1e9;
+  if(it.pull){if(shirtBack){anims.delete(shirtBack);shirtBack=null;}ptr.k=0;ptr.pull=graspOf(ptr).clone();tone(520,0,.06,.1);pulse(ptr,.5,40);}else grab(ptr,it.grab,'near');
+}
+/* 貼片貼近胸口、停一下就自動黏上 */
+function stick(ptr,s,now){
+  const p=ptr.held.g.position;if(!s||s.gap>.035||!ptr.rest||ptr.rest.p.distanceTo(p)>.02){ptr.rest={p:p.clone(),t:now};return;}
+  if(now-ptr.rest.t>350){ptr.rest=null;release(ptr);}
+}
 function pick(ptr){
   const o=ptr.ray.ray.origin;
-  if(ptr.kind==='xr'){let b=null,bd=.13;for(const it of items)if(it.on()&&it.hit!==cab.doorHit){const d=it.hit.getWorldPosition(V()).distanceTo(o);if(d<bd){bd=d;b=it;}}if(b)return {it:b,dist:bd};}
+  if(ptr.kind==='xr'){const b=nearItem(ptr);if(b)return {it:b,dist:.02,near:true};}
   let best=null;for(const it of items)if(it.on()){const h=ptr.ray.intersectObject(it.hit,false)[0];if(h&&(!best||h.distance<best.dist))best={it,dist:h.distance};}
+  if(!best&&ptr.kind==='xr'){let ba=.12;for(const it of items)if(it.on()){const d=it.hit.getWorldPosition(V()).sub(o),a=d.angleTo(ptr.ray.ray.direction);if(a<ba){ba=a;best={it,dist:d.length()};}}}  /* 沒瞄準也沒關係：差 7 度以內算指到 */
   return best;
 }
 /* 手上的貼片目前對到身體哪裡 */
 function skinPoint(ptr){
   let w=null;
   if(ptr.kind==='mouse'){const h=ptr.ray.intersectObject(body.torso,false)[0];if(!h)return null;w=h.point;}
-  else{w=ptr.held.g.getWorldPosition(V());const h=ptr.ray.intersectObject(body.torso,false)[0];if(h&&h.point.distanceTo(w)<.3)w=h.point;}
-  const n=nearest(body.g.worldToLocal(w.clone()));return n.d<(ptr.kind==='mouse'?.05:.12)?n:null;
+  else{w=ptr.held.g.getWorldPosition(V());const h=!isHand(ptr)&&ptr.ray.intersectObject(body.torso,false)[0];if(h&&h.point.distanceTo(w)<.3)w=h.point;}
+  const l=body.g.worldToLocal(w.clone()),n=nearest(l);n.gap=l.sub(n.p).dot(n.n);return n.d<(ptr.kind==='mouse'?.05:.12)?n:null;
 }
-function grab(ptr,what){ptr.held=what==='aed'?aed:what;const g=ptr.held.g;scene.attach(g);ptr.t=0;if(what!=='aed')P.get(what).state='held';tone(520,0,.06,.1);pulse(ptr,.5,40);}
+function grab(ptr,what,by='far'){ptr.by=by;ptr.rest=null;ptr.held=what==='aed'?aed:what;const g=ptr.held.g;scene.attach(g);ptr.t=0;if(what!=='aed')P.get(what).state='held';tone(520,0,.06,.1);pulse(ptr,.5,40);}
 function release(ptr){
-  const o=ptr.held,s0=o===aed?null:skinPoint(ptr);ptr.held=null;ring.visible=false;
+  const o=ptr.held,s0=o===aed?null:skinPoint(ptr);ptr.held=null;ptr.rest=null;ring.visible=false;
   if(o===aed){
     let q=o.g.getWorldPosition(V());if(ptr.kind==='mouse')q=floorPoint(ptr,4)||q;q.y=0;
     const chest=body.g.localToWorld(V(0,0,-.3)).setY(0);
@@ -198,15 +250,17 @@ function press(ptr){
   if(ptr.held){if(ptr.kind==='mouse')release(ptr);return;}
   if(step==='place'){previewBody(ptr);if(!body.g.visible)return;body.g.updateMatrixWorld(true);placeCabinet();placePort();started=performance.now();good();goStep('find');return;}
   if(calibrating()){addPoint(ptr);return;}if(step==='fit'){if(ptr.kind==='xr')confirmFit();return;}
-  const h=pick(ptr);if(!h)return;if(h.it.grab)grab(ptr,h.it.grab);else h.it.act();
+  const h=pick(ptr);if(!h||h.near)return;if(h.it.grab)grab(ptr,h.it.grab);else h.it.act();
 }
 [0,1].forEach(i=>{const c=renderer.xr.getController(i);scene.add(c);
   const line=new THREE.Mesh(new THREE.CylinderGeometry(.0018,.0018,1,6).rotateX(Math.PI/2).translate(0,0,-.5),new THREE.MeshBasicMaterial({color:'#9dffd0',transparent:true,opacity:.65}));c.add(line);line.visible=false;
-  const ptr={kind:'xr',obj:c,ray:new THREE.Raycaster(),held:null,line,on:false,tip:dot('#ffd34d',.009),tips:[],b:false};pointers.push(ptr);
-  c.addEventListener('connected',e=>{ptr.src=e.data;ptr.on=e.data.targetRayMode==='tracked-pointer';});c.addEventListener('disconnected',()=>{if(ptr.held)release(ptr);ptr.on=false;line.visible=false;ptr.tip.visible=false;ptr.tips=[];});
-  c.addEventListener('selectstart',()=>{aim(ptr);press(ptr);});c.addEventListener('selectend',()=>{if(ptr.held){aim(ptr);hold(ptr,1);release(ptr);}});
+  const ptr={kind:'xr',obj:c,ray:new THREE.Raycaster(),held:null,line,on:false,tip:dot('#ffd34d',.009),tips:[],b:false,sel:false,sq:false};pointers.push(ptr);
+  const hg=renderer.xr.getHand(i);scene.add(hg);ptr.hand=makeHand(hg.joints);scene.add(ptr.hand.g);
+  const wand=new THREE.Group(),wm=new THREE.MeshStandardMaterial({color:'#59636b',roughness:.6});wand.add(new THREE.Mesh(new THREE.CapsuleGeometry(.013,.09,4,12).rotateX(Math.PI/2).translate(0,0,.062),wm),new THREE.Mesh(new THREE.SphereGeometry(.011,14,10),new THREE.MeshBasicMaterial({color:'#ffd34d'})));wand.visible=false;c.add(wand);ptr.wand=wand;
+  c.addEventListener('connected',e=>{ptr.src=e.data;ptr.back=performance.now();ptr.openAt=0;ptr.lost=0;ptr.sel=ptr.sq=false;ptr.on=e.data.targetRayMode==='tracked-pointer';});c.addEventListener('disconnected',()=>{ptr.lost=performance.now();ptr.sel=ptr.sq=false;ptr.on=false;ptr.hand.update(false);wand.visible=false;line.visible=false;ptr.tip.visible=false;ptr.tips=[];});
+  c.addEventListener('selectstart',()=>{ptr.sel=true;aim(ptr);press(ptr);});c.addEventListener('selectend',()=>{ptr.sel=false;if(ptr.held&&ptr.by==='far'){aim(ptr);hold(ptr,1);release(ptr);}});
   /* 側邊握把鍵：箱子位置不好時，按住可以搬動 */
-  c.addEventListener('squeezestart',()=>{aim(ptr);if((step==='find'||step==='take')&&ptr.ray.intersectObject(cab.doorHit,false)[0])ptr.moveCab=true;});c.addEventListener('squeezeend',()=>{ptr.moveCab=false;});
+  c.addEventListener('squeezestart',()=>{ptr.sq=true;aim(ptr);if(!isHand(ptr)&&!nearItem(ptr)&&(step==='find'||step==='take')&&ptr.ray.intersectObject(cab.doorHit,false)[0])ptr.moveCab=true;});c.addEventListener('squeezeend',()=>{ptr.sq=false;ptr.moveCab=false;});
 });
 const mouse={kind:'mouse',ray:new THREE.Raycaster(),held:null,xy:new THREE.Vector2(0,-.3),on:true};pointers.push(mouse);
 function aim(ptr){
@@ -216,7 +270,13 @@ function aim(ptr){
 const HQ=new THREE.Quaternion();
 function hold(ptr,k){
   const g=ptr.held.g,isAed=ptr.held===aed,p=V();
-  if(ptr.kind==='xr'){ptr.obj.getWorldQuaternion(HQ);p.set(0,isAed?-.06:.015,isAed?-.16:-.09).applyQuaternion(HQ).add(ptr.ray.ray.origin);
+  if(isHand(ptr)){const f=headDir();if(ptr.hand.ok&&(closed(ptr)||ptr.t<.05)){ptr.gp=(ptr.gp||V()).copy(ptr.hand.grasp);ptr.gd=(ptr.gd||V()).copy(ptr.hand.dir);}p.copy(ptr.gp||ptr.ray.ray.origin);
+    if(isAed){p.addScaledVector(f,.08);p.y-=.07;HQ.setFromAxisAngle(V(0,1,0),Math.atan2(-f.x,-f.z));}
+    else{if(ptr.gd)p.addScaledVector(ptr.gd,.04);const s=nearest(body.g.worldToLocal(p.clone()));
+      if(s.d<.12){const up=V(0,0,-1).addScaledVector(s.n,s.n.z).normalize(),x=up.clone().cross(s.n);HQ.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,up,s.n)).premultiply(body.g.quaternion);  /* 靠近胸口就順著身體的弧度，也不會陷進身體 */
+        const l=body.g.worldToLocal(p.clone());if(l.sub(s.p).dot(s.n)<.012)p.copy(body.g.localToWorld(s.p.clone().addScaledVector(s.n,.012)));}
+      else HQ.setFromRotationMatrix(new THREE.Matrix4().lookAt(headPos(),p,V(0,1,0)));}}
+  else if(ptr.kind==='xr'){ptr.obj.getWorldQuaternion(HQ);p.set(0,isAed?-.06:.015,isAed?-.16:-.09).applyQuaternion(HQ).add(ptr.ray.ray.origin);
     if(isAed){const e=new THREE.Euler().setFromQuaternion(HQ,'YXZ');HQ.setFromAxisAngle(V(0,1,0),e.y);}else HQ.multiply(new THREE.Quaternion().setFromAxisAngle(V(1,0,0),-.7));}
   else{const hit=!isAed&&ptr.ray.intersectObject(body.torso,false)[0];ptr.ray.ray.at(hit?Math.max(.3,hit.distance-.12):(isAed?.9:.55),p);camera.getWorldQuaternion(HQ);if(isAed){HQ.setFromAxisAngle(V(0,1,0),camera.rotation.y);p.y-=.12;}}
   g.position.lerp(p,k);g.quaternion.slerp(HQ,k);
@@ -238,11 +298,12 @@ addEventListener('resize',()=>{if(renderer.xr.isPresenting)return;camera.aspect=
 let panelYaw=null,panelMove=false,panelLow=0;
 function followPanel(dt){
   if(!renderer.xr.isPresenting){camera.updateMatrixWorld();const c=step==='done';panel.g.scale.setScalar(.45);panel.g.position.copy(camera.localToWorld(c?V(0,.12,-.6):V(-.35,.23,-.6)));panel.g.quaternion.copy(camera.quaternion);return;}  /* 滑鼠預覽：固定在畫面左上 */
-  panel.g.scale.setScalar(1);const h=headPos(),d=headDir(),yaw=Math.atan2(-d.x,-d.z);
+  const reach=step==='done';panel.g.scale.setScalar(reach?.62:1);const h=headPos(),d=headDir(),yaw=Math.atan2(-d.x,-d.z);
+  if(reach){if(!panelStay)panelStay=performance.now();else if(performance.now()-panelStay>1500){const v=panel.g.position.clone().sub(h);if(v.length()<1&&v.normalize().angleTo(camera.getWorldDirection(V()))<1.2)return;}}else panelStay=0;  /* 結束時停在手碰得到的地方，才按得到「再玩一次」 */
   const off=step==='done'?0:.62;
   const down=THREE.MathUtils.clamp((-camera.getWorldDirection(V()).y-.35)*1.6,0,.55);panelLow+=(down-panelLow)*Math.min(1,dt*3);  /* 低頭看傷者時，說明板跟著降低 */
   if(panelYaw===null)panelYaw=yaw+off;else{let e=yaw+off-panelYaw;e=Math.atan2(Math.sin(e),Math.cos(e));if(Math.abs(e)>.3||step==='done')panelMove=true;if(Math.abs(e)<.03)panelMove=false;if(panelMove)panelYaw+=e*Math.min(1,dt*5);}
-  const q=V(-Math.sin(panelYaw),0,-Math.cos(panelYaw)).multiplyScalar(1.25).add(h);q.y=Math.max(.5,h.y-.02-panelLow);
+  const q=V(-Math.sin(panelYaw),0,-Math.cos(panelYaw)).multiplyScalar(reach?.52:1.25).add(h);q.y=Math.max(.5,h.y-.02-(reach?Math.min(.12,panelLow):panelLow));
   if(panel.g.userData.init)panel.g.position.lerp(q,Math.min(1,dt*6));else{panel.g.position.copy(q);panel.g.userData.init=true;}panel.g.lookAt(h);
 }
 function cable(i){
@@ -261,7 +322,9 @@ function tick(now,frame){
   for(const a of [...anims]){a.t+=dt/a.sec;const k=Math.min(1,a.t);a.fn(k*k*(3-2*k));if(k>=1){anims.delete(a);a.end&&a.end();}}
   scene.updateMatrixWorld();items.forEach(it=>{it.hit.visible=false;});ring.visible=false;
   for(const ptr of pointers){
+    if(ptr.lost&&now-ptr.lost>1500){ptr.lost=0;if(ptr.held)release(ptr);if(ptr.pull){ptr.pull=null;body.setShirt(0);}}  /* 手暫時離開鏡頭 1.5 秒內不算放開 */
     if(!ptr.on||(ptr.kind==='mouse')===xr)continue;aim(ptr);let len=2.5;
+    if(ptr.kind==='xr'){ptr.hand.update(isHand(ptr),place==='plaza');ptr.wand.visible=!isHand(ptr)&&!calibrating();}
     if(ptr.kind==='xr'&&manikin){
       const b=!!ptr.src?.gamepad?.buttons[5]?.pressed;if(b&&!ptr.b&&canCal())startCal();ptr.b=b;if(step==='fit')nudge(ptr,dt);
       ptr.tips.push({t:now,p:ptr.ray.ray.origin.clone()});while(ptr.tips.length>1&&now-ptr.tips[0].t>250)ptr.tips.shift();  /* 最近 0.25 秒的平均，抵銷手抖 */
@@ -269,10 +332,11 @@ function tick(now,frame){
     }
     if(step==='place'&&(ptr.kind==='mouse'||ptr.src?.handedness!=='left'||!pointers.some(p=>p!==ptr&&p.kind==='xr'&&p.on)))previewBody(ptr);
     else if(ptr.moveCab){const q=ptr.ray.ray.at(1.3,V()),h=headPos();cab.g.position.copy(q);cab.g.rotation.y=Math.atan2(h.x-q.x,h.z-q.z);}
+    else if(ptr.kind==='xr'&&(gripStep(ptr,now),touching(ptr),pushing(ptr),ptr.pull)){ring.visible=false;len=.02;}
     else if(ptr.held){ptr.t+=dt;hold(ptr,Math.min(1,dt*16+ptr.t));len=.05;
-      if(ptr.held!==aed){const s=skinPoint(ptr);if(s){ring.visible=true;ring.position.copy(body.g.localToWorld(s.p.clone().addScaledVector(s.n,.012)));ring.quaternion.copy(body.g.quaternion).multiply(new THREE.Quaternion().setFromUnitVectors(V(0,0,1),s.n));}}}
-    else{const h=pick(ptr);if(h){h.it.hit.visible=true;len=h.dist;if(ptr.over!==h.it)pulse(ptr,.2,15);}ptr.over=h&&h.it;}
-    if(ptr.line){ptr.line.visible=true;ptr.line.scale.z=len;}
+      if(ptr.held!==aed){const s=skinPoint(ptr);if(s){ring.visible=true;ring.position.copy(body.g.localToWorld(s.p.clone().addScaledVector(s.n,.012)));ring.quaternion.copy(body.g.quaternion).multiply(new THREE.Quaternion().setFromUnitVectors(V(0,0,1),s.n));}if(ptr.kind==='xr')stick(ptr,s,now);}}
+    else{const h=pick(ptr);if(h){h.it.hit.visible=true;len=h.dist;if(ptr.over!==h.it){pulse(ptr,.2,15);if(h.near)tone(900,0,.05,.05);}}ptr.over=h&&h.it;}
+    if(ptr.line){ptr.line.visible=!ptr.held&&!ptr.pull&&len>.03&&(!isHand(ptr)||step==='place'||!!ptr.over);ptr.line.scale.z=len;}
   }
   if(step==='find'){const h=headPos(),d=cab.g.getWorldPosition(V()).sub(h);if(camera.getWorldDirection(V()).angleTo(d)<.4)goStep('open');}
   if((step==='find'||step==='open')&&ac&&now-beep>1300){beep=now;const c=cab.g.position,h=headPos(),d=camera.getWorldDirection(V()),L=ac.listener;
@@ -287,7 +351,7 @@ renderer.setAnimationLoop(tick);reset();panel.g.visible=false;body.g.visible=fal
 /* ---------- 開始畫面 ---------- */
 function begin(xr){active=true;portOn=place!=='none';if(place==='plaza'){if(!plaza){plaza=makePlaza();scene.add(plaza.g);cab.g.add(plaza.pillar);}}
   if(plaza)plaza.g.visible=plaza.pillar.visible=place==='plaza';if(portOn&&ac)stopSea=seaSound(ac);panel.g.visible=true;panel.g.userData.init=false;room.visible=!xr&&place!=='plaza';$('start').hidden=true;$('help').hidden=xr;walls=xr||place==='plaza'?[]:roomWalls();reset();}
-function leave(){active=false;manikin=false;calib=null;needCal=false;dots.forEach(d=>{d.visible=false;});pointers.forEach(p=>{if(p.tip)p.tip.visible=false;});if(stopSea){stopSea();stopSea=null;}panel.g.visible=false;reset();room.visible=false;if(plaza)plaza.g.visible=false;$('start').hidden=false;$('help').hidden=true;camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);}
+function leave(){active=false;manikin=false;calib=null;needCal=false;dots.forEach(d=>{d.visible=false;});pointers.forEach(p=>{if(p.tip){p.tip.visible=false;p.hand.update(false);}});if(stopSea){stopSea();stopSea=null;}panel.g.visible=false;reset();room.visible=false;if(plaza)plaza.g.visible=false;$('start').hidden=false;$('help').hidden=true;camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);}
 const choose=()=>{place=document.querySelector('input[name=place]:checked').value;};
 /* 配合假人時要看得到真的假人，不能選全虛擬的廣場 */
 $('manikin').onchange=()=>{const on=$('manikin').checked;$('pPlaza').disabled=on;if(on&&$('pPlaza').checked)$('pNone').checked=true;};$('manikin').onchange();
@@ -302,4 +366,4 @@ $('xr').onclick=async()=>{
 };
 (async()=>{let ok=false;try{ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar');}catch(e){/* 當作不支援 */}
   $('xr').disabled=!ok;$('state').textContent=ok?'這副眼鏡可以玩。':'這台裝置沒有透視功能。請用 Quest 3 的瀏覽器打開，或先用滑鼠預覽。';document.body.dataset.ready='1';})();
-if(location.hash==='#debug')window.__xr={THREE,camera,body,cab,aed,pads,panel,P,get step(){return step;},get wrongs(){return wrongs;},get walls(){return walls;},padCenter,mouse,scene,port,renderer,get plaza(){return plaza;},get calib(){return calib;},dots,fit,marks,setWalls(w){walls=w;readWalls=()=>{};},inRoom,tryPlace(px,pz,bx,bz){camera.position.set(px,1.6,pz);camera.updateMatrixWorld(true);setBody(V(bx,0,bz));body.g.updateMatrixWorld(true);placeCabinet();placePort();scene.updateMatrixWorld(true);}};
+if(location.hash==='#debug')window.__xr={THREE,camera,body,cab,aed,pads,panel,P,get step(){return step;},get wrongs(){return wrongs;},get walls(){return walls;},padCenter,mouse,scene,port,renderer,get plaza(){return plaza;},get calib(){return calib;},dots,fit,marks,pointers,gripping,setWalls(w){walls=w;readWalls=()=>{};},inRoom,tryPlace(px,pz,bx,bz){camera.position.set(px,1.6,pz);camera.updateMatrixWorld(true);setBody(V(bx,0,bz));body.g.updateMatrixWorld(true);placeCabinet();placePort();scene.updateMatrixWorld(true);}};
