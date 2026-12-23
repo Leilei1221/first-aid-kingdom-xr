@@ -3,12 +3,13 @@
 import * as THREE from 'three';
 import {surf,shell,padOnSkin,hitBox,canvasTex} from './models.js';
 import {bake} from './bake.js';
+const loader=new THREE.TextureLoader(),load=n=>{const t=loader.load('assets/'+n+'.webp');t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;};  /* 圖由 tools/paint.js 畫 */
 const V=(x,y,z)=>new THREE.Vector3(x,y,z),mat=color=>new THREE.MeshStandardMaterial({color,side:THREE.DoubleSide});
 const NAVY='#34506e',NAVY2='#294058',CREAM='#efe3ca',PANTS='#7c7350',BOOT='#333842',SOLE='#b98d54',SKIN='#d99a6c',ROPE='#cfae76',HAIR='#e6e2d8',HAIR2='#bdb8ae',STRAW='#dcb565',STRAW2='#c4954a',INK='#2c1a14';
 
 /* 手繪感：明暗分階、不規則色塊、邊緣帶一點墨色 */
 let steps=null;
-function paint(o={},rough=1){
+export function paint(o={},rough=1,scale=1){  /* scale：色塊大小，數字越小色塊越大 */
   if(!steps){steps=new THREE.DataTexture(new Uint8Array([120,185,255,255]),4,1,THREE.RedFormat);steps.minFilter=steps.magFilter=THREE.LinearFilter;steps.needsUpdate=true;}
   const m=new THREE.MeshToonMaterial({gradientMap:steps,...o});
   m.onBeforeCompile=s=>{
@@ -18,16 +19,16 @@ varying vec3 vObj;
 float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
     .replace('#include <color_fragment>',`#include <color_fragment>
-float pn=n3(vObj*vec3(26.,26.,17.))*.6+n3(vObj*61.+9.)*.4;
+vec3 vq=vObj*${scale.toFixed(2)};float pn=n3(vq*vec3(26.,26.,17.))*.6+n3(vq*61.+9.)*.4;
 diffuseColor.rgb*=1.+${rough.toFixed(2)}*(smoothstep(.36,.42,pn)*.17+smoothstep(.56,.61,pn)*.14-.17);`)
     .replace('#include <opaque_fragment>',`float rim=pow(1.-abs(dot(normalize(normal),normalize(vViewPosition))),2.6);
 outgoingLight=mix(outgoingLight,outgoingLight*vec3(.42,.27,.24),rim*.75);
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey=()=>'paint'+rough;return m;
+  m.customProgramCacheKey=()=>'paint'+rough+'_'+scale;return m;
 }
 const inkMat=w=>{const m=new THREE.MeshBasicMaterial({color:INK,side:THREE.BackSide});m.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 normal2;').replace('attribute vec3 normal2;','').replace('#include <begin_vertex>',`vec3 transformed=position+normalize(normal)*${w.toFixed(4)};`);};m.customProgramCacheKey=()=>'ink'+w;return m;};
-const outline=(mesh,w=.0028)=>{const o=new THREE.Mesh(mesh.geometry,inkMat(w));o.raycast=()=>{};mesh.parent.add(o);return o;};
+export const outline=(mesh,w=.0028)=>{const o=new THREE.Mesh(mesh.geometry,inkMat(w));o.raycast=()=>{};mesh.parent.add(o);return o;};
 
 function grid(nu,nv,f){const pos=[],uv=[],idx=[];for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){const p=f(i/nu,j/nv);pos.push(p.x,p.y,p.z);uv.push(i/nu,1-j/nv);}
   for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const a=j*(nu+1)+i,b=a+1,c=a+nu+1,d=c+1;idx.push(a,c,b,b,c,d);}
@@ -61,42 +62,14 @@ function headP(th,ph,out=0){
     p.y+=b*s;}
   return p.addScaledVector(V(x,y,z).normalize(),out).add(HC);
 }
-/* 臉的圖：正上方投影，1024 像素＝24 公分 */
-const faceTex=()=>canvasTex(1024,1024,c=>{
-  const K=1024/.24,X=x=>512+x*K,Y=z=>512+z*K;c.fillStyle=SKIN;c.fillRect(0,0,1024,1024);c.lineCap=c.lineJoin='round';
-  const soft=(x,z,rx,rz,col,b=16)=>{c.save();c.filter=`blur(${b}px)`;c.fillStyle=col;c.beginPath();c.ellipse(X(x),Y(z),rx*K,rz*K,0,0,7);c.fill();c.restore();};
-  const line=(pts,w,col=INK)=>{c.strokeStyle=col;c.lineWidth=w;c.beginPath();pts.forEach(([x,z],i)=>{if(!i)c.moveTo(X(x),Y(z));else if(pts[i].length===4)c.quadraticCurveTo(X(pts[i][2]),Y(pts[i][3]),X(x),Y(z));else c.lineTo(X(x),Y(z));});c.stroke();};
-  soft(0,-.045,.05,.014,'#e6ad80');[-1,1].forEach(s=>{
-    soft(s*.07,.02,.018,.06,'#b87349',20);soft(s*.031,-.012,.017,.009,'#b8744c',9);soft(s*.042,.026,.016,.012,'#dd8a63',14);soft(s*.031,-.0035,.012,.005,'#e8b087',6);soft(s*.013,.012,.004,.018,'#bd7a50',7);
-    line([[s*.0165,-.001],[s*.0465,-.003,s*.032,.0065]],9);line([[s*.0465,-.003],[s*.051,-.0055]],6);line([[s*.022,.0035],[s*.018,.0055]],3);line([[s*.035,.0035],[s*.036,.0065]],3);line([[s*.042,.0015],[s*.0445,.005]],3);  /* 闔上的眼 */
-    line([[s*.019,-.0105],[s*.045,-.0105,s*.033,-.0155]],3.5,'#8d4f33');line([[s*.053,-.004],[s*.061,-.008]],3,'#a5633f');line([[s*.053,0],[s*.062,.001]],3,'#a5633f');line([[s*.022,.0085],[s*.036,.0105,s*.03,.0125]],3,'#a5633f');
-    c.fillStyle=HAIR;c.strokeStyle='#6d655c';c.lineWidth=3.5;c.beginPath();c.moveTo(X(s*.012),Y(-.021));c.quadraticCurveTo(X(s*.03),Y(-.034),X(s*.054),Y(-.021));c.quadraticCurveTo(X(s*.034),Y(-.025),X(s*.013),Y(-.0145));c.closePath();c.fill();c.stroke();  /* 白眉 */
-    line([[s*.018,.031],[s*.031,.047,s*.028,.036]],4,'#9c5a3a');line([[s*.0045,.034],[s*.012,.031,s*.01,.0355]],5,'#7c4029');});
-  line([[-.004,-.024],[-.0035,-.016]],3.5,'#a5633f');line([[.004,-.024],[.0035,-.016]],3.5,'#a5633f');line([[-.03,-.047],[.03,-.047,0,-.0505]],3,'#b77449');line([[-.024,-.04],[.024,-.04,0,-.0425]],3,'#b77449');
-  soft(0,.027,.006,.006,'#e9a27c',6);soft(0,.054,.013,.004,'#b9694e',4);line([[-.0145,.0505],[.0145,.0505,0,.0525]],7,'#5a2a1e');line([[-.008,.0585],[.008,.0585,0,.0605]],3.5,'#9c5a3a');
-});
-const chestTex=()=>canvasTex(2048,1024,c=>{  /* 橫的繞身體一圈（中間是胸口正中），直的從脖子到腰 */
-  const X=th=>1024+th/Math.PI*1024,Y=z=>(z+.56)/.68*1024;c.fillStyle=SKIN;c.fillRect(0,0,2048,1024);c.lineCap='round';
-  const curve=(a,w,col,b=0)=>{c.save();if(b)c.filter=`blur(${b}px)`;c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(X(a[0]),Y(a[1]));c.bezierCurveTo(X(a[2]),Y(a[3]),X(a[4]),Y(a[5]),X(a[6]),Y(a[7]));c.stroke();c.restore();};
-  const soft='#bd7a50',ink='#96573a';curve([0,-.46,.03,-.4,-.03,-.3,0,-.13],26,soft,12);curve([0,-.43,.02,-.4,-.02,-.36,0,-.335],4,ink);
-  [-1,1].forEach(s=>{
-    curve([s*.06,-.325,s*.4,-.285,s*.85,-.3,s*1.12,-.385],34,soft,13);curve([s*.08,-.325,s*.4,-.29,s*.8,-.3,s*1.02,-.355],5,ink);  /* 胸肌下緣 */
-    curve([s*.1,-.478,s*.35,-.492,s*.6,-.487,s*.95,-.5],26,soft,9);curve([s*.1,-.482,s*.35,-.496,s*.6,-.49,s*.9,-.502],4.5,ink);  /* 鎖骨 */
-    [-.255,-.215].forEach((z,i)=>curve([s*(.62+i*.06),z,s*.8,z+.012,s*1,z+.004,s*1.2,z-.022],i?14:18,soft,8));curve([s*.4,-.24,s*.46,-.18,s*.42,-.12,s*.34,-.06],16,soft,9);
-    curve([s*.09,-.225,s*.2,-.217,s*.28,-.219,s*.36,-.228],12,soft,6);curve([s*.09,-.165,s*.2,-.157,s*.28,-.159,s*.36,-.168],12,soft,6);
-    curve([s*2.0,-.5,s*1.8,-.35,s*1.8,-.2,s*1.9,0],90,'#b06f48',36);
-    c.fillStyle='#b5694c';c.beginPath();c.ellipse(X(s*.62),Y(-.348),17,15,0,0,7);c.fill();});
-  curve([-.02,-.105,-.03,-.095,.03,-.095,.02,-.105],9,ink);curve([0,-.12,.01,-.11,.01,-.1,0,-.09],20,soft,6);
-});
-
 export function makeCasualty(){
   const g=new THREE.Group(),solid=new THREE.Group(),hair=new THREE.Group();g.add(solid,hair);
   const shadow=new THREE.Mesh(new THREE.PlaneGeometry(1.35,2.3),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,
     map:canvasTex(128,256,c=>{c.scale(1,2);const r=c.createRadialGradient(64,64,10,64,64,62);r.addColorStop(0,'rgba(50,28,20,.55)');r.addColorStop(1,'rgba(50,28,20,0)');c.fillStyle=r;c.fillRect(0,0,128,128);})}));
   shadow.rotation.x=-Math.PI/2;shadow.position.set(0,.004,.05);g.add(shadow);
 
-  const torso=new THREE.Mesh(grid(56,40,(u,v)=>surf((u*2-1)*Math.PI,-.56+v*.68).p),paint({map:chestTex()},.35));g.add(torso);outline(torso,.0022);
-  const head=new THREE.Mesh(grid(56,56,(u,v)=>headP(Math.max(.001,v*Math.PI),Math.PI*1.5-u*Math.PI*2)),paint({map:faceTex()},.3)),hp=head.geometry.attributes.position,hu=head.geometry.attributes.uv;
+  const torso=new THREE.Mesh(grid(56,40,(u,v)=>surf((u*2-1)*Math.PI,-.56+v*.68).p),paint({map:load('pz_chest')},.35));g.add(torso);outline(torso,.0022);
+  const head=new THREE.Mesh(grid(56,56,(u,v)=>headP(Math.max(.001,v*Math.PI),Math.PI*1.5-u*Math.PI*2)),paint({map:load('pz_face')},.3)),hp=head.geometry.attributes.position,hu=head.geometry.attributes.uv;
   for(let i=0;i<hp.count;i++)hu.setXY(i,.5+(hp.getX(i)-HC.x)/.24,.5-(hp.getZ(i)-HC.z)/.24);g.add(head);outline(head,.0022);
 
   /* 脖子、耳朵 */

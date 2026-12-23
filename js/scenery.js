@@ -2,6 +2,7 @@
  * 窗景取自急救王國第三章（ch3_harbor）；路人是同角色的擔心版（by_*_worry）。 */
 import * as THREE from 'three';
 import {bake} from './bake.js';
+import {paint,outline} from './casualty.js';
 const loader=new THREE.TextureLoader();
 const tex=n=>{const t=loader.load('assets/'+n+'.webp');t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;};
 const mat=(color,o={})=>new THREE.MeshStandardMaterial({color,roughness:.85,...o});
@@ -35,7 +36,7 @@ export function crate(s){
 }
 /* 水果箱：同一種水果只畫一次 */
 export function fruit(color,s){
-  const g=crate(s),m=new THREE.InstancedMesh(new THREE.SphereGeometry(s*.13,12,8),mat(color,{roughness:.5}),14),M=new THREE.Matrix4();
+  const g=crate(s),m=new THREE.InstancedMesh(new THREE.SphereGeometry(s*.13,12,8),paint({color},.8,1.2),14),M=new THREE.Matrix4();
   for(let i=0;i<14;i++){const a=i*2.4,r=s*.36*Math.sqrt((i%10)/10);M.makeTranslation(Math.cos(a)*r,s*(i<10?1.0:1.12),Math.sin(a)*r);m.setMatrixAt(i,M);}g.add(m);return g;
 }
 export function barrel(){
@@ -54,7 +55,7 @@ function person(name,h,ratio){
 export function makeScenery(){
   const g=new THREE.Group(),win=makeWindow(),props=new THREE.Group();g.add(win.g,props);
   const people=[person('by_blue_worry',1.62,503/1040),person('by_green_worry',1.72,502/1040),person('by_red_worry',1.75,475/1040)];people.forEach(p=>props.add(p.g));
-  const put=(o,z,ry=0,dx=0,y=0)=>{o.rotation.y=ry;bake(o);props.add(o);return {o,z,dx,y};};
+  const put=(o,z,ry=0,dx=0,y=0)=>{o.rotation.y=ry;const b=bake(o);b.material=paint({vertexColors:true},.9,.5);outline(b,.004);props.add(o);return {o,z,dx,y};};
   const c1=crate(.42),c2=fruit('#e8892b',.34),c3=fruit('#c8352e',.34),b1=barrel(),bu=buoy();bu.rotation.x=-.25;
   /* 小物分兩堆，o 的位置相對於那一堆的中心 */
   const piles=[[put(c1,0,.2),put(c2,0,.5,.03,.42),put(c3,.03,-.2,.43)],[put(b1,.05,0),put(crate(.36),0,.35,.42),put(bu,0,1.4,.7,.28)]];
