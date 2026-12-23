@@ -1,5 +1,5 @@
 """模擬 Quest 3 走完整個流程，再用滑鼠走一次。
-用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza]（不寫就全部跑，可同時各跑一段）"""
+用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza|cal]（不寫就全部跑，可同時各跑一段）"""
 import os, sys, pathlib
 from playwright.sync_api import sync_playwright
 OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'shots'); OUT.mkdir(exist_ok=True)
@@ -119,6 +119,47 @@ def run(p, args):
         pg.evaluate("__xr.tryPlace(0,1,-.2,-1.2);__xr.panel.g.visible=false")
         for i, (x, z, tx, ty, tz) in enumerate([(0, 1.6, 0, 1.2, -3), (0, 0, 5, 1.4, -2), (0, 0, 1, 1.4, 5), (0, 0, -5, 1.4, 0), (0, 0, -4, 1.4, -4), (0, 1, 0, 1.2, 5)]):
             pg.evaluate("([x,z,a,b,c])=>{__xr.camera.position.set(x,1.6,z);__xr.camera.lookAt(a,b,c)}", [x, z, tx, ty, tz]); pg.wait_for_timeout(500); pg.screenshot(path=OUT/f'plaza{i}.png')
+    if MODE in ('all', 'cal'):
+        # 配合假人：四點定位
+        pg = page(True); ok('預設不用假人', not pg.is_checked('#manikin')); pg.check('#manikin'); ok('用假人時不能選廣場', pg.is_disabled('#pPlaza') and pg.is_checked('#pNone')); pg.screenshot(path=OUT/'cal0_start.png')
+        W = lambda ms=400: pg.wait_for_timeout(ms)
+        # 先單獨驗算：各種方向、大小、高度、點的順序，每點隨機誤差最多 1 公分
+        r = pg.evaluate("""()=>{const X=__xr,T=X.THREE;let worst=0,ang=0,nul=0,n=0,sd=5;const R=()=>(sd=sd*16807%2147483647)/2147483647;
+          for(let i=0;i<4000;i++){const yaw=R()*6.283-3.1416,s=new T.Vector3(.85+R()*.35,1,.85+R()*.35),pos=new T.Vector3(R()*2-1,R()*.8,R()*2-1),q=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),yaw);s.y=(s.x+s.z)/2;
+            const tr=X.marks().map(m=>m.multiply(s).applyQuaternion(q).add(pos)),o=tr.map(p=>p.clone().add(new T.Vector3(R()-.5,R()-.5,R()-.5).multiplyScalar(.0115)));if(R()<.5)[o[0],o[1]]=[o[1],o[0]];if(R()<.5)[o[2],o[3]]=[o[3],o[2]];
+            const f=X.fit(o);n++;if(!f){nul++;continue;}ang=Math.max(ang,Math.abs(Math.atan2(Math.sin(f.yaw-yaw),Math.cos(f.yaw-yaw)))*57.3);const c=new T.Vector3(0,.2,-.25),g=c.clone().multiply(f.scale).applyQuaternion(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),f.yaw)).add(f.pos);worst=Math.max(worst,g.distanceTo(c.clone().multiply(s).applyQuaternion(q).add(pos)));}
+          const M=X.marks(),bad=[[M[0],M[3],M[1],M[2]],M.map((m,i)=>i===3?m.clone().setY(.6):m),M.map(m=>m.clone().multiplyScalar(2))].map(b=>X.fit(b));return {n,nul,worst,ang,bad};}""")
+        ok(f"{r['n']} 種假人位置，胸口誤差都在 2 公分內", r['nul'] == 0 and r['worst'] < .02 and r['ang'] < 4, r); ok('點錯位置會被擋下', r['bad'] == [None] * 3)
+        pg.click('#xr'); pg.evaluate(HELP); W(); ok('先進入定位', step(pg) == 'cal1'); ok('是透視模式', pg.evaluate('__xr.renderer.xr.getSession().environmentBlendMode') == 'alpha-blend')
+        # 看不見的假人：轉 40 度、放在 12 公分高的墊子上
+        pg.evaluate("""()=>{const T=__xr.THREE;window.fake=(yaw,x,y,z)=>{const q=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),yaw),s=new T.Vector3(1.1,1.05,1),p=new T.Vector3(x,y,z);window.real=v=>v.clone().multiply(s).applyQuaternion(q).add(p);window.mk=__xr.marks().map(real);};fake(.7,.2,.12,-1);
+          window.off=(a)=>{const v=new T.Vector3(...a);return __xr.body.g.localToWorld(v.clone()).distanceTo(real(v));};window.touch=i=>{const m=mk[i];aimAt(m.toArray(),[m.x+.1,m.y-.3,m.z-.3]);};look([.9,1.1,-.4],[.2,.2,-1.1]);}""")
+        def click(): pg.evaluate('trig(1)'); W(250); pg.evaluate('trig(0)'); W(250)
+        B = lambda: (pg.evaluate("dev.controllers.right.updateButtonValue('b-button',1)"), W(250), pg.evaluate("dev.controllers.right.updateButtonValue('b-button',0)"), W(250))
+        def four(order=(1, 0, 2, 3)):
+            for i in order: pg.evaluate('i=>touch(i)', i); W(600); click()
+        pg.evaluate('touch(0)'); W(600); pg.screenshot(path=OUT/'cal1_point.png'); click(); ok('第 1 點', step(pg) == 'cal2'); click(); ok('同一處點兩次不算', step(pg) == 'cal2')
+        pg.evaluate("window.sh=setInterval(()=>{const m=mk[1];aimAt([m.x+Math.sin(performance.now()/60)*.05,m.y,m.z],[m.x,m.y-.3,m.z-.3]);},10)"); W(500); click(); pg.evaluate('clearInterval(sh)'); ok('手在晃時不算', step(pg) == 'cal2')
+        B(); ok('按 B 從頭再點', step(pg) == 'cal1')
+        four(); ok('四點完成，等確認', step(pg) == 'fit'); W(); pg.screenshot(path=OUT/'cal2_fit.png'); e = pg.evaluate('[off([0,.2,-.25]),off([0,0,.5])]'); ok('傷者疊在假人上', max(e) < .01, e)
+        y0 = pg.evaluate('__xr.body.g.position.toArray()'); pg.evaluate("dev.controllers.right.updateAxes('thumbstick',1,0)"); W(700); pg.evaluate("dev.controllers.right.updateAxes('thumbstick',0,0)"); W(150); y1 = pg.evaluate('__xr.body.g.position.toArray()')
+        d = sum((a - b) ** 2 for a, b in zip(y0, y1)) ** .5; ok('搖桿可以微調', .004 < d < .08, d)
+        c0 = pg.evaluate('[__xr.calib.yaw,...bpos(0,0,-.21)]'); pg.evaluate("dev.controllers.right.updateButtonValue('squeeze',1);dev.controllers.right.updateAxes('thumbstick',1,0)"); W(700); pg.evaluate("dev.controllers.right.updateAxes('thumbstick',0,0);dev.controllers.right.updateButtonValue('squeeze',0)"); W(150); c1 = pg.evaluate('[__xr.calib.yaw,...bpos(0,0,-.21)]')
+        ok('轉方向時胸口不跑掉', c1[0] < c0[0] - .02 and max(abs(a - b) for a, b in zip(c0[1:], c1[1:])) < .002, [c0, c1])
+        B(); four(); click(); ok('確認後開始找 AED', step(pg) == 'find'); W(600); pg.evaluate('look([.9,1.5,-.4],wpos(__xr.cab.g))'); until(pg, 'open')
+        pg.evaluate('(()=>{const c=__xr.cab.g.localToWorld(new __xr.THREE.Vector3(.1,0,.7));aimAt(c.toArray(),wpos(__xr.cab.doorHit));})()'); W(); click(); until(pg, 'take'); W()
+        pg.evaluate('(()=>{const c=__xr.cab.g.localToWorld(new __xr.THREE.Vector3(.1,0,.6));aimAt(c.toArray(),wpos(__xr.aed.hit));})()'); W(); pg.evaluate('trig(1)'); W(600)
+        pg.evaluate('look(bpos(1,1.1,-.3),bpos(0,.1,-.35));aimAt(bpos(.8,.5,-.4),bpos(.6,.1,-.5))'); W(700); pg.evaluate('trig(0)'); until(pg, 'power'); W()
+        pg.evaluate('aimAt(bpos(.85,.6,-.4),wpos(__xr.aed.powerHit))'); W(); click(); ok('開機', step(pg) == 'shirt'); pg.evaluate('aimAt(bpos(.7,.7,-.3),bpos(0,.2,-.3))'); W(); click(); until(pg, 'pads'); W(1000)
+        def pad(i, to):
+            pg.wait_for_function(f"__xr.P.get(__xr.pads[{i}]).state==='home'"); pg.evaluate(f'aimAt(bpos(.85,.6,-.4),wpos(__xr.pads[{i}].g))'); W(); pg.evaluate('trig(1)'); W(500)
+            pg.evaluate("t=>{const p=tpos(t);aimAt([p[0],p[1]+.1,p[2]+.001],p)}", to); W(500); pg.evaluate('trig(0)'); W(700)
+        pad(0, 'right'); ok('貼片貼在假人上', pg.evaluate('__xr.P.get(__xr.pads[0]).state') == 'on')
+        # 玩到一半假人被推動：重新定位，進度保留
+        B(); ok('玩到一半可以重新定位', step(pg) == 'cal1'); pg.evaluate('fake(.9,.28,.12,-1.06)'); four((0, 1, 3, 2)); click(); e = pg.evaluate('off([0,.2,-.25])'); ok('接回原來的步驟', step(pg) == 'pads' and e < .01, e)
+        ok('AED 跟著移到傷者身邊', pg.evaluate("__xr.aed.g.position.distanceTo(new __xr.THREE.Vector3(...bpos(.62,0,-.62)))") < .01); pg.evaluate('look(bpos(1,1.1,-.3),bpos(0,.1,-.35))'); W(); pg.screenshot(path=OUT/'cal3_pads.png')
+        pad(1, 'left'); ok('完成', step(pg) == 'done'); W(1200); pg.evaluate('aimAt(bpos(.8,.9,-.3),wpos(__xr.panel.btnHit))'); W(); click(); ok('下一位不用重點四點，直接確認', step(pg) == 'fit')
+        click(); ok('下一位開始', step(pg) == 'find'); pg.close()
     ok('沒有程式錯誤', not errs, errs[:5]); b.close()
 with sync_playwright() as p: run(p, sys.argv)
 print(f'全部通過，共 {n} 項')
