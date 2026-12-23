@@ -20,6 +20,7 @@ python3 -m http.server 8790 --bind 127.0.0.1
 - `js/content.js`：所有文字。醫療句子逐字取自急救王國第三章已審核內容（檔內有標編號），不可自行改寫
 - `js/models.js`：立體模型（全部用程式畫）；貼片正確位置在 `targets`，依第三章 AED 圖示
 - `js/main.js`：流程與操作
+- `js/casualty.js`：傷者（照第三章倒地的漁夫 ch3_fisher_down 做的立體版，手繪色塊＋墨線）
 - `js/scenery.js`：港口場景（窗景、小物、路人、海浪聲），只是佈景，開始畫面可關掉
 - `js/plaza.js`：藍堡港口市集廣場（照第三章 ch3_market 做成立體的，預設場景；全虛擬，用 immersive-vr）
 - `js/bake.js`：合併不會動的零件，減輕眼鏡負擔

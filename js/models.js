@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {RoundedBoxGeometry} from '../vendor/RoundedBoxGeometry.js';
 import {bake} from './bake.js';
 
-const GREEN='#148a4a',DARK='#0b5a31',CREAM='#f2ead6',SKIN='#d9a27c';
+const GREEN='#148a4a',DARK='#0b5a31',CREAM='#f2ead6';
 const mat=(color,o={})=>new THREE.MeshStandardMaterial({color,roughness:.7,...o});
 const box=(w,h,d,color,r=.008)=>new THREE.Mesh(new RoundedBoxGeometry(w,h,d,3,r),mat(color));
 const add=(p,m,x=0,y=0,z=0)=>{m.position.set(x,y,z);p.add(m);return m;};
@@ -13,7 +13,7 @@ export function hitBox(parent,w,h,d,x=0,y=0,z=0){
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({color:'#5dffa5',transparent:true,opacity:.28,depthWrite:false}));
   m.position.set(x,y,z);m.visible=false;parent.add(m);return m;
 }
-function canvasTex(w,h,draw){
+export function canvasTex(w,h,draw){
   const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;
 }
@@ -58,7 +58,7 @@ export function surf(th,z,out=0){
   const n=dz.cross(dt).normalize();
   return {p:a.addScaledVector(n,out),n,arc:dt.length()/.06};
 }
-function shell(th0,th1,z0,z1,out,nt=28,nz=26){
+export function shell(th0,th1,z0,z1,out,nt=28,nz=26){
   const pos=[],idx=[];
   for(let j=0;j<=nz;j++)for(let i=0;i<=nt;i++){const s=surf(th0+(th1-th0)*i/nt,z0+(z1-z0)*j/nz,out).p;pos.push(s.x,s.y,s.z);}
   for(let j=0;j<nz;j++)for(let i=0;i<nt;i++){const a=j*(nt+1)+i,b=a+1,c=a+nt+1,d=c+1;idx.push(a,c,b,b,c,d);}
@@ -78,53 +78,6 @@ export function nearest(local){
   for(let z=-.52;z<=.06;z+=.02)for(let th=-1.8;th<=1.8;th+=.09){const s=surf(th,z),d=s.p.distanceTo(local);if(d<best.d)best={d,th,z,p:s.p,n:s.n};}
   return best;
 }
-const limb=(r0,r1,a,b,color)=>{
-  const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b),g=new THREE.Group(),L=A.distanceTo(B);
-  const m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r0,L,18),mat(color));m.position.copy(A).lerp(B,.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),B.clone().sub(A).normalize());g.add(m);
-  [[A,r0],[B,r1]].forEach(([p,r])=>{const s=new THREE.Mesh(new THREE.SphereGeometry(r,18,12),mat(color));s.position.copy(p);g.add(s);});return g;
-};
-export function makeCasualty(){
-  const g=new THREE.Group(),NAVY='#3c5878',PANTS='#6b6a4c',BOOT='#2c3440';
-  const shadow=new THREE.Mesh(new THREE.PlaneGeometry(1.25,2.15),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,
-    map:canvasTex(128,256,(c,w,h)=>{c.scale(1,2);const r=c.createRadialGradient(64,64,10,64,64,62);r.addColorStop(0,'rgba(0,0,0,.5)');r.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=r;c.fillRect(0,0,128,128);})}));
-  shadow.rotation.x=-Math.PI/2;add(g,shadow,0,.004,.08);
-  const torso=new THREE.Mesh(shell(-Math.PI,Math.PI,-.56,.12,0,48,34),mat(SKIN));g.add(torso);
-  [-1,1].forEach(s=>{const c=new THREE.CatmullRomCurve3([.1,.3,.5,.7].map((t,i)=>surf(s*t,-.487-i*.003,-.003).p));g.add(new THREE.Mesh(new THREE.TubeGeometry(c,16,.007,8),mat('#d39a74')));});   /* 鎖骨 */
-  /* 頭 */
-  g.add(limb(.055,.055,[0,.11,-.54],[0,.115,-.63],SKIN));
-  const head=new THREE.Mesh(new THREE.SphereGeometry(.1,32,24),mat(SKIN));head.scale.set(.8,.98,1.15);add(g,head,0,.115,-.72);
-  const band=new THREE.Mesh(new THREE.SphereGeometry(.104,32,16,0,Math.PI*2,0,1.15),mat(NAVY));band.scale.set(.82,1.12,1);band.rotation.x=-Math.PI/2;add(g,band,0,.115,-.722);
-  const nose=new THREE.Mesh(new THREE.SphereGeometry(.014,12,8),mat('#cf9670'));nose.scale.set(1,1.2,1.6);add(g,nose,0,.213,-.7);
-  const line=(x,z,w,c)=>{const m=box(w,.004,.006,c,.002);add(g,m,x,.2,z);return m;};
-  line(-.03,-.728,.03,'#4b3428').rotation.z=.32;line(.03,-.728,.03,'#4b3428').rotation.z=-.32;add(g,box(.04,.004,.006,'#9b5b4a',.002),0,.205,-.665);
-  const ear=s=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.02,12,8),mat('#cf9670'));m.scale.set(.5,1,1.3);add(g,m,s*.08,.11,-.71);};ear(1);ear(-1);
-  /* 手腳：手臂往外張，才貼得到側邊 */
-  [-1,1].forEach(s=>{
-    g.add(limb(.055,.046,[s*.195,.09,-.47],[s*.36,.06,-.23],NAVY));
-    g.add(limb(.042,.03,[s*.36,.055,-.23],[s*.45,.045,.01],SKIN));
-    const hand=new THREE.Mesh(new THREE.SphereGeometry(.045,16,10),mat(SKIN));hand.scale.set(.85,.5,1.5);hand.rotation.y=s*.35;add(g,hand,s*.475,.035,.075);
-    g.add(limb(.088,.064,[s*.09,.1,.08],[s*.12,.08,.5],PANTS));g.add(limb(.062,.05,[s*.12,.075,.5],[s*.14,.065,.86],BOOT));
-    const foot=box(.09,.2,.09,BOOT,.035);foot.rotation.z=-s*.3;add(g,foot,s*.155,.11,.92);
-  });
-  const hip=new THREE.Mesh(shell(-Math.PI,Math.PI,-.06,.12,.006,40,10),mat(PANTS));g.add(hip);
-  g.add(new THREE.Mesh(shell(-Math.PI,Math.PI,-.065,-.035,.015,40,3),mat('#7a5a38')));
-  /* 上衣：左右兩片，打開時往兩側收 */
-  const sm=mat(NAVY,{side:THREE.DoubleSide}),half=[-1,1].map(()=>{const m=new THREE.Mesh(new THREE.BufferGeometry(),sm);g.add(m);return m;});
-  const trim=[-1,1].map(()=>{const m=new THREE.Mesh(new THREE.BufferGeometry(),mat(CREAM,{side:THREE.DoubleSide}));g.add(m);return m;});
-  function setShirt(k){[-1,1].forEach((s,i)=>{
-    const a=.02+k*1.95,b=Math.PI;[half[i],trim[i]].forEach(m=>m.geometry.dispose());
-    half[i].geometry=shell(Math.min(s*a,s*b),Math.max(s*a,s*b),-.535,-.04,.012);
-    trim[i].geometry=shell(Math.min(s*a,s*(a+.09)),Math.max(s*a,s*(a+.09)),-.535,-.04,.015,4);});}
-  setShirt(0);
-  const shirtHit=hitBox(g,.4,.12,.5,0,.2,-.29);
-  /* 正確位置：依第三章 AED 貼片圖示 */
-  const targets={right:{th:-.42,z:-.4},left:{th:1.2,z:-.27}},hints={};
-  for(const k in targets){const m=new THREE.Mesh(padOnSkin(targets[k].th,targets[k].z),new THREE.MeshBasicMaterial({color:'#2bff93',transparent:true,opacity:.45,depthWrite:false}));m.visible=false;g.add(m);hints[k]=m;}
-  bake(g,[torso,...half,...trim]);
-  return {g,torso,setShirt,shirtHit,targets,hints};
-}
-
 /* ---------- AED 壁掛箱：背面在 z=0，門朝 +z ---------- */
 export function makeCabinet(){
   const g=new THREE.Group(),W=.42,H=.46,D=.2,t=.02;

@@ -1,7 +1,8 @@
 /* 急救王國 透視解謎 試驗版：找 AED → 打開 → 貼貼片
  * 眼鏡：WebXR immersive-ar（透視）。電腦：滑鼠預覽，流程完全相同。不登入、不連線、不存任何資料。 */
 import * as THREE from 'three';
-import {makeCasualty,makeCabinet,makeAed,makePad,makePanel,padOnSkin,nearest} from './models.js';
+import {makeCasualty} from './casualty.js';
+import {makeCabinet,makeAed,makePad,makePanel,padOnSkin,nearest} from './models.js';
 import {makeScenery,seaSound,WIN} from './scenery.js';
 import {makePlaza,PLAZA_R} from './plaza.js';
 import {TEXT,VOICE} from './content.js';
@@ -59,7 +60,7 @@ function setBody(q){ /* 傷者左側（+x）朝向玩家；靠牆時往房間裡
     if(i===4){if(q.distanceTo(h)>.85)break;  /* 被牆推到玩家腳下：改放在玩家朝房間裡的那一側 */
       const c=V();walls.forEach(w=>{const n=inward(w,h);if(h.clone().sub(w.c).dot(n)<1.6)c.add(n);});if(c.lengthSq()<.01)break;q.copy(h).addScaledVector(c.normalize(),1.3);}
     const d=h.clone().sub(q),a=Math.atan2(-d.z,d.x),x=V(Math.cos(a),0,-Math.sin(a)),z=V(Math.sin(a),0,Math.cos(a));body.g.rotation.y=a;
-    for(const w of walls){const n=inward(w,h),gap=Math.abs(n.dot(x))*.55+Math.abs(n.dot(z))*1+.05-q.clone().sub(w.c).dot(n);if(gap>0&&Math.abs(q.clone().sub(w.c).dot(w.along))<w.half+gap)q.addScaledVector(n,gap);}
+    for(const w of walls){const n=inward(w,h),gap=Math.abs(n.dot(x))*.55+Math.abs(n.dot(z))*1.1+.05-q.clone().sub(w.c).dot(n);if(gap>0&&Math.abs(q.clone().sub(w.c).dot(w.along))<w.half+gap)q.addScaledVector(n,gap);}
   }
   body.g.position.copy(q).setY(0);
 }
