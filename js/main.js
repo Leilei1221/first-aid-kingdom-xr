@@ -3,16 +3,17 @@
 import * as THREE from 'three';
 import {makeCasualty,makeCabinet,makeAed,makePad,makePanel,padOnSkin,nearest} from './models.js';
 import {makeScenery,seaSound,WIN} from './scenery.js';
+import {makePlaza,PLAZA_R} from './plaza.js';
 import {TEXT,VOICE} from './content.js';
 
 const $=id=>document.getElementById(id),V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.setClearAlpha(0);renderer.xr.enabled=true;$('view').appendChild(renderer.domElement);
-const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.02,40);camera.rotation.order='YXZ';camera.position.set(0,1.6,0);scene.add(camera);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.02,400);camera.rotation.order='YXZ';camera.position.set(0,1.6,0);scene.add(camera);
 scene.add(new THREE.HemisphereLight('#ffffff','#8d8577',2.3));const sun=new THREE.DirectionalLight('#fff4e0',1.6);sun.position.set(1.5,4,1);scene.add(sun);
 
 const body=makeCasualty(),cab=makeCabinet(),aed=makeAed(),pads=[makePad('right'),makePad('left')],panel=makePanel();
-const port=makeScenery();port.g.visible=false;scene.add(port.g);let portOn=true,stopSea=null;
+const port=makeScenery();port.g.visible=false;scene.add(port.g);let portOn=true,stopSea=null,place='plaza',plaza=null;
 scene.add(body.g,cab.g,aed.g,panel.g);pads.forEach(p=>scene.add(p.g));
 const ring=new THREE.Mesh(new THREE.RingGeometry(.05,.062,40),new THREE.MeshBasicMaterial({color:'#ffd34d',side:THREE.DoubleSide,depthTest:false,transparent:true}));ring.renderOrder=4;ring.visible=false;scene.add(ring);
 const cables=pads.map(()=>{const m=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({color:'#e8e4d8'}));m.visible=false;scene.add(m);return m;});
@@ -53,7 +54,7 @@ const headPos=()=>camera.getWorldPosition(V()),headDir=()=>{const d=camera.getWo
 function floorPoint(ptr,max=3){const r=ptr.ray.ray;if(r.direction.y>-.05)return null;const q=r.at(-r.origin.y/r.direction.y,V());const h=headPos();h.y=0;const d=q.clone().sub(h);const L=THREE.MathUtils.clamp(d.length(),.9,max);return h.add(d.setLength(L)).setY(0);}
 function previewBody(ptr){const q=floorPoint(ptr);if(q)setBody(q);}
 function setBody(q){ /* 傷者左側（+x）朝向玩家；靠牆時往房間裡推，身體不穿牆 */
-  const h=headPos().setY(0);body.g.visible=true;
+  const h=headPos().setY(0);body.g.visible=true;if(place==='plaza'&&q.length()>PLAZA_R+.4){q.setLength(PLAZA_R+.4);if(q.distanceTo(h)<.9)q.copy(h).setLength(Math.max(0,h.length()-1.3));}  /* 廣場：傷者不會放到攤位裡 */
   for(let i=0;i<8;i++){
     if(i===4){if(q.distanceTo(h)>.85)break;  /* 被牆推到玩家腳下：改放在玩家朝房間裡的那一側 */
       const c=V();walls.forEach(w=>{const n=inward(w,h);if(h.clone().sub(w.c).dot(n)<1.6)c.add(n);});if(c.lengthSq()<.01)break;q.copy(h).addScaledVector(c.normalize(),1.3);}
@@ -86,7 +87,8 @@ function findWall(h,dir,y,room,min,max=6){
   return best;
 }
 function placePort(){
-  port.g.visible=portOn;if(!portOn)return;const h=headPos(),dir=body.g.position.clone().sub(h).setY(0).normalize();
+  port.g.visible=portOn;if(!portOn)return;const h=headPos();if(place==='plaza'){port.win.g.visible=false;port.place(body.g,2,(p,r)=>Math.hypot(p.x,p.z)+r<6.4&&[h,cab.g.position].every(o=>Math.hypot(p.x-o.x,p.z-o.z)>r+.35));return;}
+  const dir=body.g.position.clone().sub(h).setY(0).normalize();
   const wall=findWall(h,dir,1.5,WIN.w/2+.1,1.2),air={at:body.g.position.clone().addScaledVector(dir,1.6).setY(1.5),n:dir.clone().negate()};
   const w=wall&&wall.score>=.55?wall:inRoom(air.at,1)?air:wall||findWall(h,dir,1.5,WIN.w/2+.1,1.2,12)||air;
   port.win.g.visible=inRoom(w.at,-.05)&&w.at.distanceTo(cab.g.position)>1.5;
@@ -187,7 +189,7 @@ const setXY=e=>mouse.xy.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
 cv.addEventListener('pointerdown',e=>{setXY(e);drag={x:e.clientX,y:e.clientY,m:0};cv.setPointerCapture(e.pointerId);});
 cv.addEventListener('pointermove',e=>{setXY(e);if(drag&&!renderer.xr.isPresenting){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.m+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;if(drag.m>6){camera.rotation.y+=dx*.004;camera.rotation.x=THREE.MathUtils.clamp(camera.rotation.x+dy*.004,-1.45,1.2);}}});
 cv.addEventListener('pointerup',e=>{setXY(e);const click=drag&&drag.m<=6;drag=null;if(click&&!renderer.xr.isPresenting){aim(mouse);press(mouse);}});
-const walk=(f,s)=>{const d=headDir(),r=V(-d.z,0,d.x);camera.position.addScaledVector(d,f).addScaledVector(r,s);camera.position.x=THREE.MathUtils.clamp(camera.position.x,-3.2,3.2);camera.position.z=THREE.MathUtils.clamp(camera.position.z,-3.2,3.2);};
+const walk=(f,s)=>{const d=headDir(),r=V(-d.z,0,d.x);camera.position.addScaledVector(d,f).addScaledVector(r,s);const p=camera.position;if(place==='plaza'){const L=Math.hypot(p.x,p.z);if(L>PLAZA_R){p.x*=PLAZA_R/L;p.z*=PLAZA_R/L;}}else{p.x=THREE.MathUtils.clamp(p.x,-3.2,3.2);p.z=THREE.MathUtils.clamp(p.z,-3.2,3.2);}};
 cv.addEventListener('wheel',e=>{e.preventDefault();if(active&&!renderer.xr.isPresenting)walk(-Math.sign(e.deltaY)*.08,0);},{passive:false});
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys.add(k);if(k==='c'&&active&&!renderer.xr.isPresenting)camera.position.y=camera.position.y>1.2?.85:1.6;});addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 addEventListener('blur',()=>keys.clear());
@@ -215,7 +217,7 @@ function tick(now,frame){
   const dt=Math.min(.05,(now-last)/1000||0);last=now;const xr=renderer.xr.isPresenting;
   if(!active){renderer.render(scene,camera);return;}
   if(!xr){const v=dt*1.4;walk(((keys.has('w')||keys.has('arrowup'))-(keys.has('s')||keys.has('arrowdown')))*v,((keys.has('d')||keys.has('arrowright'))-(keys.has('a')||keys.has('arrowleft')))*v);}
-  else if(step==='place')readWalls(frame);
+  else if(step==='place'&&place!=='plaza')readWalls(frame);
   for(const a of [...anims]){a.t+=dt/a.sec;const k=Math.min(1,a.t);a.fn(k*k*(3-2*k));if(k>=1){anims.delete(a);a.end&&a.end();}}
   scene.updateMatrixWorld();items.forEach(it=>{it.hit.visible=false;});ring.visible=false;
   for(const ptr of pointers){
@@ -238,16 +240,18 @@ function tick(now,frame){
 renderer.setAnimationLoop(tick);reset();panel.g.visible=false;body.g.visible=false;room.visible=false;
 
 /* ---------- 開始畫面 ---------- */
-function begin(xr){active=true;portOn=$('port').checked;if(portOn&&ac)stopSea=seaSound(ac);panel.g.visible=true;panel.g.userData.init=false;room.visible=!xr;$('start').hidden=true;$('help').hidden=xr;walls=xr?[]:roomWalls();reset();}
-function leave(){active=false;if(stopSea){stopSea();stopSea=null;}panel.g.visible=false;reset();room.visible=false;$('start').hidden=false;$('help').hidden=true;camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);}
-$('desk').onclick=()=>{audio();camera.position.set(0,1.6,.6);camera.rotation.set(-.35,0,0);begin(false);};
+function begin(xr){active=true;portOn=place!=='none';if(place==='plaza'){if(!plaza){plaza=makePlaza();scene.add(plaza.g);cab.g.add(plaza.pillar);}}
+  if(plaza)plaza.g.visible=plaza.pillar.visible=place==='plaza';if(portOn&&ac)stopSea=seaSound(ac);panel.g.visible=true;panel.g.userData.init=false;room.visible=!xr&&place!=='plaza';$('start').hidden=true;$('help').hidden=xr;walls=xr||place==='plaza'?[]:roomWalls();reset();}
+function leave(){active=false;if(stopSea){stopSea();stopSea=null;}panel.g.visible=false;reset();room.visible=false;if(plaza)plaza.g.visible=false;$('start').hidden=false;$('help').hidden=true;camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);}
+const choose=()=>{place=document.querySelector('input[name=place]:checked').value;};
+$('desk').onclick=()=>{choose();audio();camera.position.set(0,1.6,.6);camera.rotation.set(-.35,0,0);begin(false);};
 $('back').onclick=leave;
 $('xr').onclick=async()=>{
-  audio();$('msg').textContent='';
-  try{const s=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['local-floor'],optionalFeatures:['plane-detection','hand-tracking']});
+  choose();audio();$('msg').textContent='';const vr=place==='plaza';  /* 廣場是全虛擬畫面，用一般 VR 模式，眼鏡的安全邊界才會出現 */
+  try{const s=await navigator.xr.requestSession(vr?'immersive-vr':'immersive-ar',{requiredFeatures:['local-floor'],optionalFeatures:vr?['hand-tracking']:['plane-detection','hand-tracking']});
     s.addEventListener('end',leave);walls=[];renderer.xr.setReferenceSpaceType('local-floor');await renderer.xr.setSession(s);begin(true);
-  }catch(e){$('msg').textContent='沒有成功進入透視模式：'+e.message;}
+  }catch(e){$('msg').textContent='沒有成功進入眼鏡模式：'+e.message;}
 };
 (async()=>{let ok=false;try{ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar');}catch(e){/* 當作不支援 */}
-  $('xr').disabled=!ok;$('state').textContent=ok?'這副眼鏡可以使用透視模式。':'這台裝置沒有透視功能。請用 Quest 3 的瀏覽器打開，或先用滑鼠預覽。';document.body.dataset.ready='1';})();
-if(location.hash==='#debug')window.__xr={THREE,camera,body,cab,aed,pads,panel,P,get step(){return step;},get wrongs(){return wrongs;},get walls(){return walls;},padCenter,mouse,scene,port,renderer,setWalls(w){walls=w;readWalls=()=>{};},inRoom,tryPlace(px,pz,bx,bz){camera.position.set(px,1.6,pz);camera.updateMatrixWorld(true);setBody(V(bx,0,bz));body.g.updateMatrixWorld(true);placeCabinet();placePort();scene.updateMatrixWorld(true);}};
+  $('xr').disabled=!ok;$('state').textContent=ok?'這副眼鏡可以玩。':'這台裝置沒有透視功能。請用 Quest 3 的瀏覽器打開，或先用滑鼠預覽。';document.body.dataset.ready='1';})();
+if(location.hash==='#debug')window.__xr={THREE,camera,body,cab,aed,pads,panel,P,get step(){return step;},get wrongs(){return wrongs;},get walls(){return walls;},padCenter,mouse,scene,port,renderer,get plaza(){return plaza;},setWalls(w){walls=w;readWalls=()=>{};},inRoom,tryPlace(px,pz,bx,bz){camera.position.set(px,1.6,pz);camera.updateMatrixWorld(true);setBody(V(bx,0,bz));body.g.updateMatrixWorld(true);placeCabinet();placePort();scene.updateMatrixWorld(true);}};

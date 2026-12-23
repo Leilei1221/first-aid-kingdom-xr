@@ -3,7 +3,7 @@
  * src:'操作' 是試驗版的操作說明，沒有醫療內容。 */
 export const TEXT={
   place:{title:'選一塊空地',body:'指著地板，按扳機，把傷者放在那裡。\n地上大約需要 2 公尺 × 1 公尺的空位。',src:'操作'},
-  find:{title:'找到 AED',body:'有人倒下了！AED 就掛在這個房間裡。\n轉身找一找，也可以聽聲音找。',src:'操作'},
+  find:{title:'找到 AED',body:'有人倒下了！AED 就掛在附近。\n轉身找一找，也可以聽聲音找。',src:'操作'},
   open:{title:'打開箱子',body:'指著箱門，按扳機打開。',src:'操作'},
   take:{title:'拿出 AED',body:'指著 AED，按住扳機拿起來，\n帶到傷者身邊再放開。',src:'操作'},
   far:{title:'離傷者太遠了',body:'再拿起 AED，放到傷者身邊。',src:'操作'},

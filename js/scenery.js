@@ -28,17 +28,17 @@ function makeWindow(){
   [-1,1].forEach(s=>{const l=new THREE.Group();l.position.set(s*(w/2+.27),.12,.14);g.add(l);box(l,.02,.02,.24,iron,0,.17,-.06);mesh(l,new THREE.CylinderGeometry(.045,.055,.13,6),glow);mesh(l,new THREE.ConeGeometry(.08,.07,6),iron,0,.1);mesh(l,new THREE.CylinderGeometry(.06,.06,.02,6),iron,0,-.075);});
   bake(g);return {g,view};
 }
-function crate(s){
+export function crate(s){
   const g=new THREE.Group(),a=mat('#a87543'),b=mat(WOOD2);box(g,s*.94,s*.94,s*.94,a,0,s/2,0);
   const e=s*.1,geo=new THREE.BoxGeometry(e,s,e),geo2=new THREE.BoxGeometry(s,e,e),geo3=new THREE.BoxGeometry(e,e,s);
   [-1,1].forEach(x=>[-1,1].forEach(z=>{mesh(g,geo,b,x*(s-e)/2,s/2,z*(s-e)/2);mesh(g,geo2,b,0,x>0?s-e/2:e/2,z*(s-e)/2);mesh(g,geo3,b,x*(s-e)/2,z>0?s-e/2:e/2,0);}));return g;
 }
 /* 水果箱：同一種水果只畫一次 */
-function fruit(color,s){
+export function fruit(color,s){
   const g=crate(s),m=new THREE.InstancedMesh(new THREE.SphereGeometry(s*.13,12,8),mat(color,{roughness:.5}),14),M=new THREE.Matrix4();
   for(let i=0;i<14;i++){const a=i*2.4,r=s*.36*Math.sqrt((i%10)/10);M.makeTranslation(Math.cos(a)*r,s*(i<10?1.0:1.12),Math.sin(a)*r);m.setMatrixAt(i,M);}g.add(m);return g;
 }
-function barrel(){
+export function barrel(){
   const g=new THREE.Group(),p=[[.17,0],[.205,.14],[.215,.28],[.205,.42],[.17,.56]].map(([x,y])=>new THREE.Vector2(x,y));
   mesh(g,new THREE.LatheGeometry(p,20),mat(WOOD));mesh(g,new THREE.CylinderGeometry(.165,.165,.02,20),mat(WOOD2),0,.55,0);
   [.1,.46].forEach(y=>{const r=mesh(g,new THREE.TorusGeometry(.2,.01,6,28),mat('#4b4a48'),0,y,0);r.rotation.x=Math.PI/2;});return g;
