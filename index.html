@@ -24,15 +24,15 @@ button:focus-visible{outline:4px solid #ffd34d;outline-offset:3px}button:disable
 <div id="view"></div>
 <div id="start"><main>
 <h1>急救王國 透視解謎</h1>
-<p>試驗版：有人倒在藍堡港口的廣場上。找到 AED，打開它，把貼片貼到正確的位置。</p>
+<p>試驗版：有人倒在藍堡港口的廣場上。先看環境、確認反應和呼吸、向路人求救，再用 AED 完成第一次電擊。</p>
 <div class="row"><button id="xr" disabled>戴眼鏡開始</button><button id="desk">用滑鼠預覽</button></div>
 <fieldset><legend>選場景</legend>
 <label class="opt"><input type="radio" name="place" id="pPlaza" value="plaza" checked><span>藍堡港口廣場<small>整個人走進廣場，看不到真的教室</small></span></label>
 <label class="opt"><input type="radio" name="place" id="pRoom" value="room"><span>教室＋港口窗景<small>看得到真的教室，牆上開一扇窗</small></span></label>
-<label class="opt"><input type="radio" name="place" id="pNone" value="none"><span>只有教室</span></label></fieldset>
+<label class="opt"><input type="radio" name="place" id="pNone" value="none"><span>只有教室<small>沒有佈景，只有三位路人</small></span></label></fieldset>
 <label class="opt"><input type="checkbox" id="manikin"><span>配合假人練習<small>要有一個平躺的假人。用手把點四個位置，讓傷者疊在假人上。選廣場時，先看著教室定位，對準後才變成廣場</small></span></label>
 <p id="state" role="status">正在檢查裝置…</p><p id="msg" role="alert"></p>
-<ul><li>先清出約 2 公尺見方的空地，移開椅子和電線。</li><li>過程中會轉身、走動、蹲下，旁邊請有人陪同；選廣場時看不到真的桌椅，更要有人看著。假人配廣場時，眼鏡的安全邊界可能不會出現；走太遠廣場會自動淡掉，請先停下來。</li><li>覺得頭暈就立刻拿下眼鏡休息。</li><li>這是遊戲練習，不能代替實際的急救訓練。</li></ul>
+<ul><li>先清出約 2 公尺見方的空地，移開椅子和電線。</li><li>過程中會轉身、走動、蹲下，旁邊請有人陪同；選廣場時看不到真的桌椅，更要有人看著。假人配廣場時，眼鏡的安全邊界可能不會出現；走太遠廣場會自動淡掉，請先停下來。</li><li>過程中要把雙手往兩側張開，開始前先確認伸手碰不到別人和桌椅。</li><li>路人和 AED 的聲音是老師本人聲音的 AI 合成。</li><li>覺得頭暈就立刻拿下眼鏡休息。</li><li>這是遊戲練習，不能代替實際的急救訓練。</li></ul>
 </main></div>
 <div id="help" hidden><button id="back">離開</button><span>拖曳：轉頭　點一下：拿起／放下　滾輪或方向鍵：走動　C：蹲下</span></div>
 <script type="module" src="js/main.js"></script>

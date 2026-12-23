@@ -104,6 +104,9 @@ export function makeAed(){
   const handle=new THREE.Mesh(new THREE.TorusGeometry(.045,.01,10,20,Math.PI),mat('#59636b'));handle.rotation.x=Math.PI/2;add(g,handle,0,.04,.112);
   const btn=new THREE.Mesh(new THREE.CylinderGeometry(.042,.045,.014,32),mat(GREEN,{emissive:'#1fbf6a',emissiveIntensity:0}));add(g,btn,-.03,.081,.015);
   const face=new THREE.Mesh(new THREE.CircleGeometry(.036,32),new THREE.MeshBasicMaterial({map:logoTex(),transparent:true}));face.rotation.x=-Math.PI/2;add(btn,face,0,.0078,0);
+  /* 電擊鈕：橘色、閃電圖示 */
+  const shock=new THREE.Mesh(new THREE.CylinderGeometry(.026,.029,.014,28),mat('#e8641e',{emissive:'#ff7a1a',emissiveIntensity:0}));add(g,shock,.075,.081,.062);
+  const bolt=new THREE.Mesh(new THREE.CircleGeometry(.022,28),new THREE.MeshBasicMaterial({map:canvasTex(128,128,c=>{c.fillStyle='#e8641e';c.beginPath();c.arc(64,64,62,0,7);c.fill();c.fillStyle='#fff';c.beginPath();[[74,14],[32,72],[60,72],[50,114],[96,54],[68,54]].forEach(([x,y],i)=>c[i?'lineTo':'moveTo'](x,y));c.fill();}),transparent:true}));bolt.rotation.x=-Math.PI/2;add(shock,bolt,0,.0078,0);
   const led=new THREE.Mesh(new THREE.SphereGeometry(.007,12,8),new THREE.MeshBasicMaterial({color:'#5b6168'}));add(g,led,.07,.078,-.05);
   for(let i=0;i<4;i++)add(g,box(.04,.003,.004,'#59636b',.001),.07,.076,.0+i*.012);
   const lid=new THREE.Group();add(g,lid,0,.076,-.113);
@@ -111,9 +114,9 @@ export function makeAed(){
   const lt=new THREE.Mesh(new THREE.CircleGeometry(.07,32),new THREE.MeshBasicMaterial({map:logoTex(),transparent:true}));lt.rotation.x=-Math.PI/2;add(lid,lt,0,.0312,.115);
   const guide=new THREE.Mesh(new THREE.PlaneGeometry(.17,.19),new THREE.MeshBasicMaterial({map:canvasTex(460,512,(c,w,h)=>{c.fillStyle='#fff';c.fillRect(0,0,w,h);bodyIcon(c,w/2,h*.55,250);})}));
   guide.rotation.set(Math.PI/2,0,0);add(lid,guide,0,-.0012,.115);
-  const hit=hitBox(g,.32,.15,.28,0,.06,0),powerHit=hitBox(g,.12,.05,.12,-.03,.1,.015);
-  bake(lid);bake(g,[lid,btn]);
-  return {g,lid,btn,led,hit,powerHit};
+  const hit=hitBox(g,.32,.15,.28,0,.06,0),powerHit=hitBox(g,.12,.05,.12,-.03,.1,.015),shockHit=hitBox(g,.08,.05,.08,.075,.1,.062);
+  bake(lid);bake(g,[lid,btn,shock]);
+  return {g,lid,btn,shock,led,hit,powerHit,shockHit};
 }
 export function makePad(which){
   const g=new THREE.Group(),tex=canvasTex(384,512,(c,w,h)=>{
@@ -124,22 +127,46 @@ export function makePad(which){
   return {g,mesh,mat:m,hit,which};
 }
 
+/* ---------- 開頭練習用的球和按鈕 ---------- */
+export function makeTutor(){
+  const ball={g:new THREE.Group()};add(ball.g,new THREE.Mesh(new THREE.SphereGeometry(.045,28,18),mat('#ff9a2e',{emissive:'#ff7a00',emissiveIntensity:.25})));ball.hit=hitBox(ball.g,.1,.1,.1);
+  const push={g:new THREE.Group()};add(push.g,box(.17,.03,.17,CREAM,.014),0,-.015,0);push.btn=new THREE.Mesh(new THREE.CylinderGeometry(.045,.049,.02,32),mat(GREEN,{emissive:'#1fbf6a',emissiveIntensity:.4}));add(push.g,push.btn,0,.01,0);push.hit=hitBox(push.g,.13,.06,.13,0,.03,0);
+  ball.g.visible=push.g.visible=false;return {ball,push};
+}
+/* 黃色箭頭：指向 +x */
+export function makeArrow(){
+  const sh=new THREE.Shape();[[-.075,-.02],[.01,-.02],[.01,-.055],[.085,0],[.01,.055],[.01,.02],[-.075,.02]].forEach(([x,y],i)=>sh[i?'lineTo':'moveTo'](x,y));
+  const g=new THREE.Group(),geo=new THREE.ShapeGeometry(sh),m=c=>new THREE.MeshBasicMaterial({color:c,depthTest:false,transparent:true,side:THREE.DoubleSide}),b=new THREE.Mesh(geo,m('#17303a')),f=new THREE.Mesh(geo,m('#ffd34d'));
+  b.scale.setScalar(1.22);b.position.x=-.003;b.renderOrder=7;f.renderOrder=8;g.add(b,f);g.visible=false;return g;
+}
+const F='"Noto Sans TC","Noto Sans CJK TC","PingFang TC",sans-serif';
+/* 路人頭上的對話框 */
+export function makeBubble(){
+  const c=document.createElement('canvas');c.width=768;c.height=224;const x=c.getContext('2d'),tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false}));s.scale.set(1.2,.35,1);s.renderOrder=5;s.visible=false;
+  return {s,set(t){x.clearRect(0,0,768,224);x.fillStyle='#fffdf5';x.strokeStyle='#2c1a14';x.lineWidth=8;rr(x,6,6,756,160,60);x.fill();x.stroke();x.beginPath();x.moveTo(350,163);x.lineTo(384,216);x.lineTo(418,163);x.fill();x.stroke();x.fillRect(352,154,64,12);
+    x.fillStyle='#2c1a14';x.textAlign='center';x.textBaseline='middle';let f=62;do{x.font=`700 ${f}px ${F}`;f-=2;}while(x.measureText(t).width>690);x.fillText(t,384,88);tex.needsUpdate=true;}};
+}
 /* ---------- 說明板 ---------- */
 export function makePanel(){
-  const W=1024,H=560,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  const W=1024,H=600,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
   const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;
-  const g=new THREE.Group(),mesh=new THREE.Mesh(new THREE.PlaneGeometry(.84,.84*H/W),new THREE.MeshBasicMaterial({map:tex,transparent:true}));mesh.renderOrder=5;g.add(mesh);
-  const F='"Noto Sans TC","Noto Sans CJK TC","PingFang TC",sans-serif';
+  const g=new THREE.Group(),mesh=new THREE.Mesh(new THREE.PlaneGeometry(1,H/W),new THREE.MeshBasicMaterial({map:tex,transparent:true}));mesh.renderOrder=5;g.add(mesh);
   function wrap(t,max){const out=[];for(const para of t.split('\n')){let l='';for(const ch of para){if(x.measureText(l+ch).width>max&&!'，。、！？」）'.includes(ch)){out.push(l);l='';}l+=ch;}out.push(l);}return out;}
-  function set({title,body,tip},color='#7FD6A5'){
-    x.clearRect(0,0,W,H);rr(x,6,6,W-12,H-12,44);x.fillStyle='rgba(16,27,38,.93)';x.fill();x.lineWidth=8;x.strokeStyle=color;x.stroke();
-    x.textBaseline='top';x.fillStyle=color;let s=60;do{x.font=`700 ${s}px ${F}`;s-=2;}while(x.measureText(title).width>W-120&&s>40);x.fillText(title,60,56);
-    let y=160;x.font=`500 48px ${F}`;x.fillStyle='#fff';for(const l of wrap(body,W-120)){x.fillText(l,60,y);y+=70;}
-    if(tip){y+=14;x.font=`500 40px ${F}`;x.fillStyle='#ffd98a';for(const l of wrap(tip,W-120)){x.fillText(l,60,y);y+=56;}}
+  /* checks：[文字, 做到了沒]；bar：0～1 的進度。字盡量大，放不下才縮小 */
+  function set({title,body,tip,checks,bar},color='#7FD6A5'){
+    x.clearRect(0,0,W,H);rr(x,6,6,W-12,H-12,44);x.fillStyle='rgba(16,27,38,.95)';x.fill();x.lineWidth=8;x.strokeStyle=color;x.stroke();x.textAlign='left';
+    x.textBaseline='top';x.fillStyle=color;let s=70;do{x.font=`700 ${s}px ${F}`;s-=2;}while(x.measureText(title).width>W-100&&s>40);x.fillText(title,50,44);
+    const foot=checks||bar!=null?110:0;let k=1.38,B,T;do{k-=.04;x.font=`500 ${60*k}px ${F}`;B=wrap(body,W-100);x.font=`500 ${50*k}px ${F}`;T=tip?wrap(tip,W-100):[];}while(B.length*80*k+T.length*66*k+(tip?14:0)>H-146-34-foot&&k>.6);
+    let y=146;x.font=`500 ${60*k}px ${F}`;x.fillStyle='#fff';for(const l of B){x.fillText(l,50,y);y+=80*k;}
+    y+=14;x.font=`500 ${50*k}px ${F}`;x.fillStyle='#ffd98a';for(const l of T){x.fillText(l,50,y);y+=66*k;}
+    if(checks){const w=(W-100+20)/checks.length;x.font=`700 44px ${F}`;x.textAlign='center';x.textBaseline='middle';checks.forEach(([t,on],i)=>{rr(x,50+i*w,H-122,w-20,84,42);x.fillStyle=on?'#1f9d57':'rgba(255,255,255,.12)';x.fill();x.fillStyle=on?'#fff':'#c9d6dd';x.fillText((on?'✓ ':'')+t,50+i*w+(w-20)/2,H-79);});}
+    if(bar!=null){rr(x,50,H-100,W-100,44,22);x.fillStyle='rgba(255,255,255,.15)';x.fill();if(bar>.03){rr(x,50,H-100,(W-100)*Math.min(1,bar),44,22);x.fillStyle='#2bbf74';x.fill();}}
     tex.needsUpdate=true;
   }
-  const btn=new THREE.Group(),bt=canvasTex(512,128,(b)=>{rr(b,4,4,504,120,60);b.fillStyle=GREEN;b.fill();b.fillStyle='#fff';b.font=`700 58px ${F}`;b.textAlign='center';b.textBaseline='middle';b.fillText('再玩一次',256,66);});
-  btn.add(new THREE.Mesh(new THREE.PlaneGeometry(.34,.085),new THREE.MeshBasicMaterial({map:bt,transparent:true})));btn.position.set(0,-.29,.01);btn.visible=false;g.add(btn);
-  const btnHit=hitBox(btn,.38,.12,.03);
-  return {g,set,btn,btnHit};
+  const bc=document.createElement('canvas');bc.width=512;bc.height=128;const b=bc.getContext('2d'),bt=new THREE.CanvasTexture(bc);bt.colorSpace=THREE.SRGBColorSpace;
+  const label=t=>{b.clearRect(0,0,512,128);rr(b,4,4,504,120,60);b.fillStyle=GREEN;b.fill();b.fillStyle='#fff';b.font=`700 58px ${F}`;b.textAlign='center';b.textBaseline='middle';b.fillText(t,256,66);bt.needsUpdate=true;};label('再玩一次');
+  const btn=new THREE.Group();btn.add(new THREE.Mesh(new THREE.PlaneGeometry(.4,.1),new THREE.MeshBasicMaterial({map:bt,transparent:true})));btn.position.set(0,-.365,.01);btn.visible=false;g.add(btn);
+  const btnHit=hitBox(btn,.44,.13,.03);
+  return {g,set,btn,btnHit,label};
 }
