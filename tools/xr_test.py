@@ -1,5 +1,5 @@
 """模擬 Quest 3 走完整個流程，再用滑鼠走一次。
-用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza|cal|hand|near]（不寫就全部跑，可同時各跑一段）"""
+用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza|cal|mix|hand|near]（不寫就全部跑，可同時各跑一段）"""
 import os, sys, pathlib
 from playwright.sync_api import sync_playwright
 OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'shots'); OUT.mkdir(exist_ok=True)
@@ -121,7 +121,7 @@ def run(p, args):
             pg.evaluate("([x,z,a,b,c])=>{__xr.camera.position.set(x,1.6,z);__xr.camera.lookAt(a,b,c)}", [x, z, tx, ty, tz]); pg.wait_for_timeout(500); pg.screenshot(path=OUT/f'plaza{i}.png')
     if MODE in ('all', 'cal'):
         # 配合假人：四點定位
-        pg = page(True); ok('預設不用假人', not pg.is_checked('#manikin')); pg.check('#manikin'); ok('用假人時不能選廣場', pg.is_disabled('#pPlaza') and pg.is_checked('#pNone')); pg.screenshot(path=OUT/'cal0_start.png')
+        pg = page(True); ok('預設不用假人', not pg.is_checked('#manikin')); pg.check('#manikin'); ok('用假人時也能選廣場', pg.is_enabled('#pPlaza') and pg.is_checked('#pPlaza')); pg.check('#pNone'); pg.screenshot(path=OUT/'cal0_start.png')
         W = lambda ms=400: pg.wait_for_timeout(ms)
         # 先單獨驗算：各種方向、大小、高度、點的順序，每點隨機誤差最多 1 公分
         r = pg.evaluate("""()=>{const X=__xr,T=X.THREE;let worst=0,ang=0,nul=0,n=0,sd=5;const R=()=>(sd=sd*16807%2147483647)/2147483647;
@@ -139,8 +139,11 @@ def run(p, args):
         def four(order=(1, 0, 2, 3)):
             for i in order: pg.evaluate('i=>touch(i)', i); W(600); click()
         pg.evaluate('touch(0)'); W(600); pg.screenshot(path=OUT/'cal1_point.png'); click(); ok('第 1 點', step(pg) == 'cal2'); click(); ok('同一處點兩次不算', step(pg) == 'cal2')
-        pg.evaluate("window.sh=setInterval(()=>{const m=mk[1];aimAt([m.x+Math.sin(performance.now()/60)*.05,m.y,m.z],[m.x,m.y-.3,m.z-.3]);},10)"); W(500); click(); pg.evaluate('clearInterval(sh)'); ok('手在晃時不算', step(pg) == 'cal2')
-        B(); ok('按 B 從頭再點', step(pg) == 'cal1')
+        pg.evaluate("window.sh=setInterval(()=>{const m=mk[1];aimAt([m.x+Math.sin(performance.now()/60)*.05,m.y,m.z],[m.x,m.y-.3,m.z-.3]);},10)"); W(500); click(); pg.evaluate('clearInterval(sh)'); e = pg.evaluate('__xr.calPts[1]?.distanceTo(mk[1])'); ok('手在晃也收得到', step(pg) == 'cal3' and e < .06, e)
+        B(); ok('按 B 退回上一點', step(pg) == 'cal2'); B(); ok('再按 B 回到第一點', step(pg) == 'cal1')
+        r = pg.evaluate("""()=>{const X=__xr,T=X.THREE,M=X.marks(),o=[M[0],M[2],M[1],M[3]],V=(x)=>new T.Vector3(x,0,0),tips=[];for(let t=0;t<=300;t+=14)tips.push({t,p:V(t<230?.0005*Math.sin(t):.012*Math.sin((t-230)/20))});
+          return {mix:X.solve(o)?.err,jerk:X.steady(tips,tips.at(-1).p).length(),move:X.steady([0,50,100,150,200].map(t=>({t,p:V(t*.001)})),V(.2)).x};}""")
+        ok('沿著同一側點也對得起來', r['mix'] is not None and r['mix'] < .01, r); ok('扣扳機的抖動不影響位置', r['jerk'] < .002, r); ok('手還在移動時用按下的位置', abs(r['move'] - .2) < .03, r)
         four(); ok('四點完成，等確認', step(pg) == 'fit'); W(); pg.screenshot(path=OUT/'cal2_fit.png'); e = pg.evaluate('[off([0,.2,-.25]),off([0,0,.5])]'); ok('傷者疊在假人上', max(e) < .01, e)
         y0 = pg.evaluate('__xr.body.g.position.toArray()'); pg.evaluate("dev.controllers.right.updateAxes('thumbstick',1,0)"); W(700); pg.evaluate("dev.controllers.right.updateAxes('thumbstick',0,0)"); W(150); y1 = pg.evaluate('__xr.body.g.position.toArray()')
         d = sum((a - b) ** 2 for a, b in zip(y0, y1)) ** .5; ok('搖桿可以微調', .004 < d < .08, d)
@@ -160,6 +163,35 @@ def run(p, args):
         ok('AED 跟著移到傷者身邊', pg.evaluate("__xr.aed.g.position.distanceTo(new __xr.THREE.Vector3(...bpos(.62,0,-.62)))") < .01); pg.evaluate('look(bpos(1,1.1,-.3),bpos(0,.1,-.35))'); W(); pg.screenshot(path=OUT/'cal3_pads.png')
         pad(1, 'left'); ok('完成', step(pg) == 'done'); W(1200); pg.evaluate('aimAt(bpos(.8,.9,-.3),wpos(__xr.panel.btnHit))'); W(); click(); ok('下一位不用重點四點，直接確認', step(pg) == 'fit')
         click(); ok('下一位開始', step(pg) == 'find'); pg.close()
+    if MODE in ('all', 'mix'):
+        # 假人配廣場：看教室定位，確認後變成廣場；走太遠或靠近真牆會淡掉
+        pg = page(True); pg.check('#pPlaza'); pg.check('#manikin'); pg.click('#xr'); pg.evaluate(HELP); W = lambda ms=400: pg.wait_for_timeout(ms); W(600)
+        def veil(v): # 模擬器畫格慢，等漸變跑完
+            try: pg.wait_for_function('v=>Math.abs(__xr.veil-v)<.005', arg=v, timeout=9000); return True
+            except Exception: print('   veil', pg.evaluate('__xr.veil')); return False
+        ok('用透視模式進入定位', step(pg) == 'cal1' and pg.evaluate('__xr.renderer.xr.getSession().environmentBlendMode') == 'alpha-blend'); ok('定位時看得到教室', pg.evaluate('__xr.veil') == 0)
+        # 畫面中央的不透明度：0 是看得到教室，255 是整片廣場
+        pg.evaluate("""()=>{const T=__xr.THREE,r=__xr.renderer;window.alpha=()=>{const x=r.xr.enabled,rt=new T.WebGLRenderTarget(64,64),c=new T.PerspectiveCamera(70,1,.05,400),h=__xr.camera.getWorldPosition(new T.Vector3()),b=new Uint8Array(64*64*4);
+          c.position.copy(h);c.lookAt(h.x+Math.sin(ang)*5,h.y+1.2,h.z+Math.cos(ang)*5);r.xr.enabled=false;const o=r.getRenderTarget();r.setRenderTarget(rt);r.clear();__xr.panel.g.visible=false;r.render(__xr.scene,c);__xr.panel.g.visible=true;r.readRenderTargetPixels(rt,0,0,64,64,b);r.setRenderTarget(o);r.xr.enabled=x;rt.dispose();let s=0;for(let i=3;i<b.length;i+=4)s+=b[i];return s/4096;};window.ang=0;
+          const M=__xr.marks(),q=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),.7);window.mk=M.map(m=>m.applyQuaternion(q).add(new T.Vector3(.2,.12,-1.1)));window.touch=i=>{const m=mk[i];aimAt(m.toArray(),[m.x+.1,m.y-.3,m.z-.3]);};look([.9,1.1,-.4],[.2,.2,-1.1]);}""")
+        ok('畫面是透明的', pg.evaluate('alpha()') < 3, pg.evaluate('alpha()')); W(2500); ok('預先載入後就不畫廣場', not pg.evaluate('__xr.plaza.g.visible'))
+        def click(): pg.evaluate('trig(1)'); W(250); pg.evaluate('trig(0)'); W(250)
+        btn = lambda b: (pg.evaluate("b=>dev.controllers.right.updateButtonValue(b,1)", b), W(250), pg.evaluate("b=>dev.controllers.right.updateButtonValue(b,0)", b), W(250))
+        for i in range(3): pg.evaluate('i=>touch(i)', i); W(500); click()
+        pg.evaluate('touch(3)'); W(500); pg.evaluate("aimAt([mk[3].x,mk[3].y+.6,mk[3].z],[0,0,0])"); W(500); click(); ok('對不起來只退回第 4 點', step(pg) == 'cal4' and pg.evaluate('__xr.dots.filter(d=>d.visible).length') == 3); pg.screenshot(path=OUT/'mix1_cal.png')
+        pg.evaluate('touch(3)'); W(500); btn('a-button'); ok('按 A 也能點', step(pg) == 'fit'); ok('確認前仍看得到教室', pg.evaluate('__xr.veil') == 0)
+        click(); ok('確認後開始', step(pg) == 'find'); ok('變成廣場', veil(1) and pg.evaluate('alpha()') > 250, pg.evaluate('alpha()')); pg.screenshot(path=OUT/'mix2_plaza.png')
+        r = pg.evaluate('({c:__xr.plaza.g.position.distanceTo(__xr.body.g.position.clone().setY(0)),d:Math.hypot(__xr.cab.g.position.x-__xr.camera.position.x,0),p:__xr.pallet.visible,port:__xr.port.g.visible,cab:__xr.cab.g.position.distanceTo(new __xr.THREE.Vector3(.9,1.3,-.4))})')
+        ok('廣場以假人為中心，AED 在兩步內', r['c'] < .01 and r['cab'] < 1.4 and r['port'], r); ok('墊高的假人底下有木台', r['p'])
+        print('   每格繪製次數', pg.evaluate('__xr.renderer.info.render.calls'), '三角形', pg.evaluate('__xr.renderer.info.render.triangles'))
+        pg.evaluate('look([.2,1.6,-3.6],[.2,.3,-1.1])'); v = veil(0); a = pg.evaluate('alpha()'); ok('走太遠，廣場淡掉', v and a < 120, a); pg.screenshot(path=OUT/'mix3_far.png')
+        pg.evaluate('look([.9,1.5,-.4],[.2,.2,-1.1])'); ok('走回來，廣場回來', veil(1))
+        pg.evaluate("__xr.setWalls([{c:new __xr.THREE.Vector3(1.2,1.3,0),n:new __xr.THREE.Vector3(-1,0,0),along:new __xr.THREE.Vector3(0,0,1),half:3}])"); ok('靠近真牆，廣場淡掉', veil(0)); pg.evaluate('__xr.setWalls([])'); veil(1)
+        btn('b-button'); ok('按 B 回到教室重新定位', step(pg) == 'cal1' and veil(0) and not pg.evaluate('__xr.port.g.visible'))
+        for i in range(4): pg.evaluate('i=>touch(i)', i); W(500); click()
+        click(); ok('接回原來的步驟和廣場', step(pg) in ('find', 'open') and veil(1))
+        pg.evaluate("__xr.renderer.xr.getSession().end()"); W(600); pg.uncheck('#manikin'); pg.click('#xr'); W(800); ok('不用假人時，廣場和以前一樣', step(pg) == 'place' and pg.evaluate('__xr.veil') == 1 and pg.evaluate('__xr.plaza.g.position.length()') == 0 and pg.evaluate('__xr.renderer.xr.getSession().environmentBlendMode') == 'opaque')
+        pg.close()
     if MODE in ('all', 'hand'):
         # 徒手：直接碰、抓、拉、按，不用射線也不用手把
         pg = page(True); pg.check('#pRoom'); pg.evaluate("dev.primaryInputMode='hand'"); pg.click('#xr'); pg.evaluate(HELP); W = lambda ms=400: pg.wait_for_timeout(ms); W(600)
