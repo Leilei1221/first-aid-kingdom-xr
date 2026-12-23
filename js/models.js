@@ -164,9 +164,21 @@ export function makePanel(){
     if(bar!=null){rr(x,50,H-100,W-100,44,22);x.fillStyle='rgba(255,255,255,.15)';x.fill();if(bar>.03){rr(x,50,H-100,(W-100)*Math.min(1,bar),44,22);x.fillStyle='#2bbf74';x.fill();}}
     tex.needsUpdate=true;
   }
-  const bc=document.createElement('canvas');bc.width=512;bc.height=128;const b=bc.getContext('2d'),bt=new THREE.CanvasTexture(bc);bt.colorSpace=THREE.SRGBColorSpace;
-  const label=t=>{b.clearRect(0,0,512,128);rr(b,4,4,504,120,60);b.fillStyle=GREEN;b.fill();b.fillStyle='#fff';b.font=`700 58px ${F}`;b.textAlign='center';b.textBaseline='middle';b.fillText(t,256,66);bt.needsUpdate=true;};label('再玩一次');
-  const btn=new THREE.Group();btn.add(new THREE.Mesh(new THREE.PlaneGeometry(.4,.1),new THREE.MeshBasicMaterial({map:bt,transparent:true})));btn.position.set(0,-.365,.01);btn.visible=false;g.add(btn);
-  const btnHit=hitBox(btn,.44,.13,.03);
-  return {g,set,btn,btnHit,label};
+  const A=pill(.4,.1),B=pill(.4,.1,'#5b6672');A.set('再玩一次');B.set('結束遊戲');
+  const btn=A.g,btn2=B.g;[btn,btn2].forEach((b,i)=>{b.position.set(i?.23:0,-.365,.01);b.visible=false;g.add(b);});
+  const btnHit=hitBox(btn,.44,.13,.03),btn2Hit=hitBox(btn2,.44,.13,.03);
+  return {g,set,btn,btnHit,btn2,btn2Hit,label:A.set};
+}
+/* 圓角按鈕：正面朝 +z */
+function pill(w,h,color=GREEN){
+  const c=document.createElement('canvas');c.width=512;c.height=Math.round(512*h/w);const x=c.getContext('2d'),t=new THREE.CanvasTexture(c),H=c.height;t.colorSpace=THREE.SRGBColorSpace;
+  const g=new THREE.Group(),m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:t,transparent:true}));m.renderOrder=6;g.add(m);
+  return {g,set(s){x.clearRect(0,0,512,H);rr(x,4,4,504,H-8,H/2-4);x.fillStyle=color;x.fill();x.lineWidth=5;x.strokeStyle='rgba(255,255,255,.55)';x.stroke();x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';let f=H*.5;do{x.font=`700 ${f}px ${F}`;f-=2;}while(x.measureText(s).width>450);x.fillText(s,256,H/2+3);t.needsUpdate=true;}};
+}
+/* 離開：手腕旁的小按鈕，和「要結束嗎？」的確認畫面 */
+export function makeExit(){
+  const tag=pill(.13,.045,'#b8492f');tag.set('離開');const tagHit=hitBox(tag.g,.13,.05,.03);
+  const g=new THREE.Group(),bg=new THREE.Mesh(new THREE.PlaneGeometry(.58,.34),new THREE.MeshBasicMaterial({transparent:true,map:canvasTex(1024,600,c=>{rr(c,6,6,1012,588,50);c.fillStyle='rgba(16,27,38,.97)';c.fill();c.lineWidth=8;c.strokeStyle='#ffd34d';c.stroke();c.textAlign='center';c.fillStyle='#ffd98a';c.font=`700 92px ${F}`;c.fillText('要結束嗎？',512,150);c.fillStyle='#fff';c.font=`500 50px ${F}`;c.fillText('結束後會回到開始畫面，這次的進度不會保留。',512,260,940);})}));bg.renderOrder=5;g.add(bg);
+  const yes=pill(.24,.08,'#b8492f'),no=pill(.24,.08);yes.set('結束');no.set('繼續玩');[yes,no].forEach((b,i)=>{b.g.position.set(i?.135:-.135,-.09,.01);g.add(b.g);});
+  g.visible=tag.g.visible=false;return {tag,tagHit,g,yes:yes.g,no:no.g,yesHit:hitBox(yes.g,.25,.09,.03),noHit:hitBox(no.g,.25,.09,.03)};
 }

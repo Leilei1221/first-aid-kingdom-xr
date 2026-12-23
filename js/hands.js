@@ -17,7 +17,7 @@ export function makeHand(joints){
   /* 先只寫深度再上色，半透明時才看不到裡面的關節 */
   const parts=[[pre,2],[mat,3]].map(([m,order])=>[new THREE.SphereGeometry(1,12,8),new THREE.CylinderGeometry(1,1,1,10,1,true)].map((geo,i)=>{const o=new THREE.InstancedMesh(geo,m,i?BONES.length:NAMES.length);o.renderOrder=order;o.frustumCulled=false;g.add(o);return o;}));
   g.visible=false;
-  const H={g,ok:false,closed:false,tip:new THREE.Vector3(),grasp:new THREE.Vector3(),dir:new THREE.Vector3(0,0,-1),count:n,
+  const H={g,at,ok:false,closed:false,tip:new THREE.Vector3(),grasp:new THREE.Vector3(),dir:new THREE.Vector3(0,0,-1),count:n,
     update(on,solid){
       H.ok=!!on&&NAMES.every(k=>joints[k]&&joints[k].visible);g.visible=H.ok;if(!H.ok)return;  /* 追蹤不到時維持原本的握放狀態 */
       const r=gripping(at,H.closed);H.closed=r.pinch||r.fist;

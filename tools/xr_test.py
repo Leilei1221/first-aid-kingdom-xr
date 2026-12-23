@@ -1,5 +1,5 @@
 """模擬 Quest 3 走完整個流程，再用滑鼠走一次。
-用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza|cal|mix|hand|near|flow]（不寫就全部跑，可同時各跑一段）"""
+用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza|cal|mix|hand|near|flow|exit]（不寫就全部跑，可同時各跑一段）"""
 import os, sys, pathlib
 from playwright.sync_api import sync_playwright
 OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'shots'); OUT.mkdir(exist_ok=True)
@@ -309,6 +309,31 @@ def run(p, args):
         scan(pg); pg.wait_for_function("__xr.step==='shock'", timeout=60000); ok('分析後建議電擊', pg.evaluate('__xr.said.at(-1)') == 'shock')
         def press(): pg.evaluate('look(bpos(1,1.1,-.3),wpos(__xr.aed.shockHit));aimAt(bpos(.85,.6,-.4),wpos(__xr.aed.shockHit))'); W(500); pg.evaluate('trig(1)'); W(300); pg.evaluate('trig(0)'); W(300)
         press(); ok('還沒確認不能按', step(pg) == 'shock' and pg.evaluate('__xr.early') == 1); pg.screenshot(path=OUT/'flowA_early.png'); scan(pg); pg.wait_for_function('__xr.scan.ok', timeout=45000); pg.evaluate('look(bpos(1,1.1,-.3),wpos(__xr.aed.shockHit))'); W(700); pg.screenshot(path=OUT/'flowB_shock.png'); press(); until(pg, 'done'); ok('按下電擊鈕完成', pg.evaluate('__xr.said.at(-1)') == 'after'); W(2500); pg.screenshot(path=OUT/'flowC_done.png'); pg.close()
+    if MODE in ('all', 'exit'):
+        # 眼鏡裡離開：手把按住 X、徒手看掌心、結束畫面的按鈕
+        pg = page(True); pg.check('#pRoom'); pg.click('#xr'); pg.evaluate(HELP); W = lambda ms=400: pg.wait_for_timeout(ms); W(600)
+        X = lambda v: pg.evaluate("v=>dev.controllers.left.updateButtonValue('x-button',v)", v); asking = lambda: pg.evaluate('__xr.asking')
+        pg.evaluate("dev.controllers.left.position.set(-.2,1.2,-.4);look([0,1.6,0],[0,.4,-1.5]);aimAt([.2,1.1,-.2],[0,0,-1.5])"); W()
+        X(1); W(700); X(0); W(300); ok('短按 X 不會離開', not asking() and step(pg) == 'place')
+        X(1); pg.wait_for_function('__xr.asking', timeout=20000); X(0); ok('按住 X 2 秒會先問', step(pg) == 'place'); W(500); pg.screenshot(path=OUT/'exit1_ask.png'); ok('問的時候提示框收起來', not pg.evaluate('__xr.panel.g.visible'))
+        def click(o): pg.evaluate('o=>aimAt([.15,1.3,-.1],wpos(__xr.exit[o]))', o); W(500); pg.evaluate('trig(1)'); W(250); pg.evaluate('trig(0)'); W(300)
+        pg.evaluate('aimAt([.2,1.1,-.2],[0,0,-1.5])'); W(); pg.evaluate('trig(1)'); W(250); pg.evaluate('trig(0)'); W(300); ok('問的時候按別的地方沒作用', asking() and step(pg) == 'place')
+        click('noHit'); ok('繼續玩：接回原來的步驟', not asking() and step(pg) == 'place' and pg.evaluate('__xr.panel.g.visible'))
+        X(1); pg.wait_for_function('__xr.asking', timeout=20000); X(0); click('yesHit'); W(600); ok('結束：回到網頁開始畫面', pg.is_visible('#start') and not pg.evaluate('!!__xr.renderer.xr.getSession()'))
+        # 定位時 X 仍能點，按住則是離開
+        pg.check('#manikin'); pg.click('#xr'); W(800); until(pg, 'cal1'); pg.evaluate("dev.controllers.left.position.set(-.2,.5,-.6)"); W(500); X(1); W(300); X(0); W(400); ok('定位時短按 X 還是點一點', step(pg) == 'cal2')
+        pg.evaluate("dev.controllers.left.position.set(.2,.5,-.6)"); W(500); X(1); pg.wait_for_function('__xr.asking', timeout=20000); X(0); W(400); ok('定位時按住 X 只會問，不會多點', step(pg) == 'cal2'); click('noHit'); ok('接回定位', step(pg) == 'cal2' and not asking())
+        pg.evaluate("__xr.renderer.xr.getSession().end()"); W(600); pg.uncheck('#manikin')
+        # 徒手
+        pg.evaluate("dev.primaryInputMode='hand'"); pg.click('#xr'); W(1000)
+        pg.evaluate('''()=>{const T=__xr.THREE;window.LH=()=>__xr.pointers.find(p=>p.src&&p.src.hand&&p.src.handedness==='left');window.RH=()=>__xr.pointers.find(p=>p.src&&p.src.hand&&p.src.handedness==='right');dev.hands.right.position.set(.4,1,-.2);
+          window.palm=on=>{const h=dev.hands.left,q=new T.Quaternion();/* 手指朝上，掌心朝臉或朝外 */q.setFromEuler(new T.Euler(Math.PI/2,on?Math.PI:0,0,'YXZ'));h.quaternion.set(q.x,q.y,q.z,q.w);h.position.set(-.08,1.4,-.38);};look([0,1.6,0],[-.08,1.45,-.4]);palm(false);}'''); W(1500)
+        ok('手背朝自己不會出現', not pg.evaluate('__xr.exit.tag.g.visible')); pg.evaluate('palm(true)'); W(1500); pg.screenshot(path=OUT/'exit2_palm.png'); ok('掌心朝自己，出現「離開」', pg.evaluate('__xr.exit.tag.g.visible')); ok('自己不會碰到', not asking())
+        pg.evaluate('''async()=>{for(let i=0;i<5;i++){const a=RH().hand.tip,b=wpos(__xr.exit.tagHit),p=dev.hands.right.position;p.set(p.x+b[0]-a.x,p.y+b[1]-a.y,p.z+b[2]-a.z);await new Promise(r=>setTimeout(r,200));if(__xr.asking)break;}}'''); W(400); ok('右手碰一下就問', asking())
+        pg.evaluate('''async()=>{const go=async p=>{for(let i=0;i<4;i++){const a=RH().hand.tip,h=dev.hands.right.position;h.set(h.x+p.x-a.x,h.y+p.y-a.y,h.z+p.z-a.z);await new Promise(r=>setTimeout(r,120));}};const L=z=>__xr.exit.yes.localToWorld(new __xr.THREE.Vector3(0,0,z));dev.hands.left.position.set(-.5,.9,-.1);await go(L(.09));for(let z=.08;z>-.03;z-=.01){const a=RH().hand.tip,p=L(z),h=dev.hands.right.position;h.set(h.x+p.x-a.x,h.y+p.y-a.y,h.z+p.z-a.z);await new Promise(r=>setTimeout(r,120));if(!__xr.asking)break;}}'''); W(700); ok('手指按「結束」', pg.is_visible('#start'))
+        # 結束畫面
+        pg.evaluate("dev.primaryInputMode='controller'"); pg.click('#xr'); W(800); pg.evaluate('look([0,1.6,0],[0,.4,-1.5]);aimAt([.2,1.1,-.2],[0,0,-1.5])'); W(); pg.evaluate('trig(1)'); W(300); pg.evaluate('trig(0)'); until(pg, 'tutTouch'); ok('平常沒有「結束遊戲」', not pg.evaluate('__xr.panel.btn2.visible'))
+        pg.evaluate("__xr.jump('done')"); W(2000); pg.screenshot(path=OUT/'exit3_done.png'); pg.evaluate('aimAt([.2,1.3,-.05],wpos(__xr.panel.btn2Hit))'); W(500); pg.evaluate('trig(1)'); W(300); pg.evaluate('trig(0)'); W(700); ok('結束畫面按「結束遊戲」就離開', pg.is_visible('#start')); pg.close()
     ok('沒有程式錯誤', not errs, errs[:5]); b.close()
 with sync_playwright() as p: run(p, sys.argv)
 print(f'全部通過，共 {n} 項')
