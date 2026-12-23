@@ -1,5 +1,5 @@
 /* 港口場景：窗外的藍堡港口、市集小物、圍觀路人、海浪聲。只是佈景，不影響流程。
- * 圖片取自急救王國第三章（ch3_harbor、ch3_by_*）。 */
+ * 窗景取自急救王國第三章（ch3_harbor）；路人是同角色的擔心版（by_*_worry）。 */
 import * as THREE from 'three';
 import {bake} from './bake.js';
 const loader=new THREE.TextureLoader();
@@ -53,14 +53,14 @@ function person(name,h,ratio){
 }
 export function makeScenery(){
   const g=new THREE.Group(),win=makeWindow(),props=new THREE.Group();g.add(win.g,props);
-  const people=[person('ch3_by_blue',1.62,278/520),person('ch3_by_green',1.72,237/520),person('ch3_by_red',1.75,245/520)];people.forEach(p=>props.add(p.g));
+  const people=[person('by_blue_worry',1.62,503/1040),person('by_green_worry',1.72,502/1040),person('by_red_worry',1.75,475/1040)];people.forEach(p=>props.add(p.g));
   const put=(o,z,ry=0,dx=0,y=0)=>{o.rotation.y=ry;bake(o);props.add(o);return {o,z,dx,y};};
   const c1=crate(.42),c2=fruit('#e8892b',.34),c3=fruit('#c8352e',.34),b1=barrel(),bu=buoy();bu.rotation.x=-.25;
-  const set=[put(c1,-1.75,.2),put(c2,-1.75,.5,.03,.42),put(c3,-1.72,-.2,.43),put(b1,1.95,0),put(crate(.36),1.9,.35,.42),put(bu,1.9,1.4,.7,.28)];
+  const set=[put(c1,-1.75,.2),put(c2,-1.75,.5,.03,.42),put(c3,-1.72,-.2,.43),put(b1,2.3,0),put(crate(.36),2.25,.35,.42),put(bu,2.25,1.4,.7,.28)];
   /* body：傷者；depth：傷者到窗（或牆）的距離 */
   function place(body,depth){
     props.position.copy(body.position);props.rotation.y=body.rotation.y;const x=-THREE.MathUtils.clamp(depth-.3,.75,1.25);
-    [[-1.12],[1.1],[1.55]].forEach(([z],i)=>people[i].g.position.set(x+(i===1?-.05:.1),0,z));
+    [[-1.12],[.95],[1.68]].forEach(([z],i)=>people[i].g.position.set(x+(i===1?-.05:.1),0,z));
     set.forEach(s=>s.o.position.set(x+s.dx,s.y,s.z));
   }
   const v=new THREE.Vector3();

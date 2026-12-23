@@ -22,7 +22,7 @@ python3 -m http.server 8790 --bind 127.0.0.1
 - `js/main.js`：流程與操作
 - `js/scenery.js`：港口場景（窗景、小物、路人、海浪聲），只是佈景，開始畫面可關掉
 - `js/bake.js`：合併不會動的零件，減輕眼鏡負擔
-- `assets/`：取自急救王國第三章的圖片
+- `assets/`：港口圖取自急救王國第三章；三位路人是老師 2026-12-23 生的擔心版（`tools/import_people.py` 轉檔，原圖不進 repo）
 - `vendor/`：Three.js 0.188.0（MIT）
 - `tools/xr_test.py`：模擬 Quest 3 的自動測試（`tools/vendor/iwer.min.js` 只給測試用，MIT）
 
