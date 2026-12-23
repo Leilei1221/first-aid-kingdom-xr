@@ -94,6 +94,20 @@ def run(p, args):
         for i, w in enumerate(['right', 'left']): clk(WP(f'__xr.pads[{i}].g')); clk(f"__xr.body.g.localToWorld(__xr.padCenter(__xr.body.targets.{w}))")
         pg.screenshot(path=OUT/'pc2_before.png'); ok('滑鼠：完成', step(pg) == 'done'); pg.wait_for_timeout(1500); pg.screenshot(path=OUT/'pc2_done.png')
         pg.click('#back'); ok('離開回到開始畫面', pg.is_visible('#start'))
+    if MODE in ('all', 'pc'):
+        # 玩家和傷者在房間各處（含牆邊、角落），所有東西都不能穿牆
+        pg.click('#desk'); pg.wait_for_timeout(300)
+        r = pg.evaluate("""()=>{const X=__xr,V=new X.THREE.Vector3(),bad=[],B=new X.THREE.Box3();let n=0,noWin=0,near=9;const hist=[0,0,0,0];
+          const g=[-3.2,-1.6,0,1.6,3.2];for(const px of g)for(const pz of g)for(let a=0;a<12;a++)for(const L of [.9,1.8,3]){
+            const t=a*Math.PI/6;X.tryPlace(px,pz,px+Math.cos(t)*L,pz+Math.sin(t)*L);n++;const at=[px,pz,a*30,L];
+            const chk=(o,m,name)=>{if(!o.visible)return;o.getWorldPosition(V);if(Math.max(Math.abs(V.x),Math.abs(V.z))>3.5-m)bad.push([name,...at,V.x.toFixed(2),V.z.toFixed(2)]);};
+            X.port.people.forEach(p=>chk(p.g,.41,'路人'));X.port.piles.flat().forEach(o=>chk(o.o,.29,'小物'));chk(X.cab.g,-.01,'AED箱');chk(X.port.win.g,-.01,'窗');
+            [[0,-.9],[0,.9],[.4,0],[-.4,0]].forEach(([x,z])=>{X.body.g.localToWorld(V.set(x,0,z));if(Math.max(Math.abs(V.x),Math.abs(V.z))>3.5)bad.push(['傷者',...at,V.x.toFixed(2),V.z.toFixed(2)]);});
+            near=Math.min(near,Math.hypot(X.body.g.position.x-px,X.body.g.position.z-pz));hist[X.port.people.filter(p=>p.g.visible).length]++;if(!X.port.win.g.visible)noWin++;}
+          return {n,bad:bad.length,ex:bad.slice(0,6),hist,noWin,near};}""")
+        ok(f"{r['n']} 種站位都沒有穿牆", r['bad'] == 0 and r['near'] > .8, r)
+        for i, q in enumerate([(-1, 0, 1.9, .3), (2.2, 2.2, 3.4, 3.4), (3.2, 0, 3.2, -2.5)]):
+            pg.evaluate("q=>{__xr.tryPlace(...q);const c=__xr.camera,b=__xr.body.g.position,d=c.position.clone().sub(b).setY(0).normalize();c.position.addScaledVector(d,1.2);c.position.x=Math.max(-3.3,Math.min(3.3,c.position.x));c.position.z=Math.max(-3.3,Math.min(3.3,c.position.z));c.lookAt(b.x,.7,b.z);__xr.panel.g.visible=false;}", list(q)); pg.wait_for_timeout(500); pg.screenshot(path=OUT/f'pc_wall{i}.png')
     ok('沒有程式錯誤', not errs, errs[:5]); b.close()
 with sync_playwright() as p: run(p, sys.argv)
 print(f'全部通過，共 {n} 項')

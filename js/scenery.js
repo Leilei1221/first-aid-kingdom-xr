@@ -56,16 +56,24 @@ export function makeScenery(){
   const people=[person('by_blue_worry',1.62,503/1040),person('by_green_worry',1.72,502/1040),person('by_red_worry',1.75,475/1040)];people.forEach(p=>props.add(p.g));
   const put=(o,z,ry=0,dx=0,y=0)=>{o.rotation.y=ry;bake(o);props.add(o);return {o,z,dx,y};};
   const c1=crate(.42),c2=fruit('#e8892b',.34),c3=fruit('#c8352e',.34),b1=barrel(),bu=buoy();bu.rotation.x=-.25;
-  const set=[put(c1,-1.75,.2),put(c2,-1.75,.5,.03,.42),put(c3,-1.72,-.2,.43),put(b1,2.3,0),put(crate(.36),2.25,.35,.42),put(bu,2.25,1.4,.7,.28)];
-  /* body：傷者；depth：傷者到窗（或牆）的距離 */
-  function place(body,depth){
-    props.position.copy(body.position);props.rotation.y=body.rotation.y;const x=-THREE.MathUtils.clamp(depth-.3,.75,1.25);
-    [[-1.12],[.95],[1.68]].forEach(([z],i)=>people[i].g.position.set(x+(i===1?-.05:.1),0,z));
-    set.forEach(s=>s.o.position.set(x+s.dx,s.y,s.z));
+  /* 小物分兩堆，o 的位置相對於那一堆的中心 */
+  const piles=[[put(c1,0,.2),put(c2,0,.5,.03,.42),put(c3,.03,-.2,.43)],[put(b1,.05,0),put(crate(.36),0,.35,.42),put(bu,0,1.4,.7,.28)]];
+  /* body：傷者；depth：傷者到窗（或牆）的距離；free(世界座標,半徑)：那裡站不站得下。
+   * 先試傷者後方，靠牆站不下就改站頭側或腳側，都不行就不出現（不會卡進牆裡） */
+  function place(body,depth,free){
+    props.position.copy(body.position);props.rotation.y=body.rotation.y;props.updateMatrixWorld(true);
+    const x=-THREE.MathUtils.clamp(depth-.3,.75,1.25),used=[],p=new THREE.Vector3();
+    const offBody=(a,c,r)=>Math.hypot(Math.max(0,Math.abs(a)-.5),Math.max(0,Math.abs(c)-.95))>=r;
+    const ok=(a,c,r,gap)=>offBody(a,c,r>.35?.14:r)&&used.every(u=>Math.hypot(a-u[0],c-u[1])>=gap)&&free(props.localToWorld(p.set(a,0,c)),r);
+    const spots=(z0,s)=>{const l=[[x,z0],[-.75,z0]];[s,-s].forEach(k=>[-.75,-.35,.1,.5,.9].forEach(a=>[1.3,1.7,2.1].forEach(c=>l.push([a,k*c]))));return l;};
+    [[-1.12,-1,.1],[.95,1,.05],[1.68,1,.1]].forEach(([z,s,dx],i)=>{const g=people[i].g,q=spots(z,s).map(([a,c])=>[a+dx,c]).find(([a,c])=>ok(a,c,.42,.7));g.visible=!!q;if(q){g.position.set(q[0],0,q[1]);used.push(q);}});
+    const taken=[];
+    piles.forEach((pile,i)=>{const s=i?1:-1,q=spots(i?2.25:-1.75,s).find(([a,c])=>pile.every(o=>ok(a+o.dx,c+o.z,.3,.52)));
+      pile.forEach(o=>{o.o.visible=!!q;if(q){o.o.position.set(q[0]+o.dx,o.y,q[1]+o.z);taken.push([q[0]+o.dx,q[1]+o.z]);}});used.push(...taken);});
   }
   const v=new THREE.Vector3();
   function face(head){people.forEach(p=>{p.g.getWorldPosition(v);p.g.rotation.y=Math.atan2(head.x-v.x,head.z-v.z)-props.rotation.y;});}  /* 路人一直面向玩家 */
-  return {g,win,props,people,place,face};
+  return {g,win,props,people,piles,place,face};
 }
 
 /* 海浪與海鷗：用程式合成，音量壓低，不蓋過 AED 提示聲 */
