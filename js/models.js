@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {RoundedBoxGeometry} from '../vendor/RoundedBoxGeometry.js';
 import {bake} from './bake.js';
 
-const GREEN='#148a4a',DARK='#0b5a31',CREAM='#f2ead6';
+const GREEN='#148a4a',CREAM='#f2ead6',IVORY='#f1eee4',RED='#b5202e',NAVY='#26324a',SLATE='#5c7589';
 const mat=(color,o={})=>new THREE.MeshStandardMaterial({color,roughness:.7,...o});
 const box=(w,h,d,color,r=.008)=>new THREE.Mesh(new RoundedBoxGeometry(w,h,d,3,r),mat(color));
 const add=(p,m,x=0,y=0,z=0)=>{m.position.set(x,y,z);p.add(m);return m;};
@@ -28,16 +28,16 @@ function heart(g,cx,cy,s,fg,bg){
   [[.12,-.42],[-.3,.12],[-.03,.12],[-.14,.56],[.3,-.04],[.04,-.04]].forEach(([x,y],i)=>g[i?'lineTo':'moveTo'](cx+x*s,cy+y*s));
   g.closePath();g.fill();
 }
-const logoTex=()=>canvasTex(256,256,(g,w)=>{g.fillStyle=GREEN;g.beginPath();g.arc(128,128,124,0,7);g.fill();heart(g,128,132,78,'#fff',GREEN);});
-
+/* 紅色 AED 袋子上的標誌 */
+const bagTex=()=>canvasTex(384,320,(g,w,h)=>{g.fillStyle=RED;g.fillRect(0,0,w,h);g.fillStyle='#fff';g.font='900 74px sans-serif';g.textAlign='center';g.fillText('AED',w/2,82);heart(g,w/2,202,92,'#fff',RED);});
 /* 人形圖示：貼片位置照第三章 AED 圖（ch3_aed_device）：畫面左上＝傷者右胸、畫面右下＝傷者左側 */
-function bodyIcon(g,cx,cy,s,which){
-  g.strokeStyle='#4a5563';g.lineWidth=s*.035;g.lineJoin='round';g.fillStyle='#fff';
+function bodyIcon(g,cx,cy,s,which,skin='#fff',pad='#4a5563'){
+  g.strokeStyle='#4a5563';g.lineWidth=s*.035;g.lineJoin='round';g.fillStyle=skin;
   g.beginPath();
   [[-.13,-.62],[-.15,-.48],[-.48,-.36],[-.56,.1],[-.6,.72],[-.42,.72],[-.36,.05],[-.34,.72],[.34,.72],[.36,.05],[.42,.72],[.6,.72],[.56,.1],[.48,-.36],[.15,-.48],[.13,-.62]]
     .forEach(([x,y],i)=>g[i?'lineTo':'moveTo'](cx+x*s,cy+y*s));g.stroke();
   g.beginPath();g.ellipse(cx,cy-.8*s,.17*s,.21*s,0,0,7);g.fill();g.stroke();
-  g.fillStyle=GREEN;
+  g.fillStyle=pad;
   if(which!=='left'){rr(g,cx-.29*s,cy-.3*s,.2*s,.27*s,.04*s);g.fill();}
   if(which!=='right'){rr(g,cx+.13*s,cy+.05*s,.2*s,.27*s,.04*s);g.fill();}
 }
@@ -78,49 +78,59 @@ export function nearest(local){
   for(let z=-.52;z<=.06;z+=.02)for(let th=-1.8;th<=1.8;th+=.09){const s=surf(th,z),d=s.p.distanceTo(local);if(d<best.d)best={d,th,z,p:s.p,n:s.n};}
   return best;
 }
-/* ---------- AED 壁掛箱：背面在 z=0，門朝 +z ---------- */
+/* ---------- AED 壁掛箱：背面在 z=0，門朝 +z。照學校的箱子（米白色、紅字），不放廠牌、電話和 QR code ---------- */
 export function makeCabinet(){
-  const g=new THREE.Group(),W=.42,H=.46,D=.2,t=.02;
-  add(g,box(W,H,t,DARK),0,0,t/2);add(g,box(t,H,D,GREEN),-W/2,0,D/2);add(g,box(t,H,D,GREEN),W/2,0,D/2);
-  add(g,box(W+t,t,D,GREEN),0,H/2,D/2);add(g,box(W+t,t,D,GREEN),0,-H/2,D/2);
-  const door=new THREE.Group();add(g,door,-W/2,0,D);
-  const bar=.05;add(door,box(W,bar,.022,CREAM),W/2,H/2-bar/2);add(door,box(W,bar,.022,CREAM),W/2,-H/2+bar/2);
-  add(door,box(bar,H,.022,CREAM),bar/2,0);add(door,box(bar,H,.022,CREAM),W-bar/2,0);
-  const glass=new THREE.Mesh(new THREE.PlaneGeometry(W-.08,H-.08),new THREE.MeshStandardMaterial({color:'#bfe9e0',transparent:true,opacity:.18,roughness:.1,side:THREE.DoubleSide,depthWrite:false}));add(door,glass,W/2,0,0);
-  add(door,box(.018,.11,.035,'#59636b'),W-.024,0,.025);
-  const sign=new THREE.Mesh(new THREE.PlaneGeometry(.36,.18),new THREE.MeshBasicMaterial({map:canvasTex(512,256,(c)=>{
-    c.fillStyle=GREEN;rr(c,0,0,512,256,26);c.fill();heart(c,120,136,84,'#fff',GREEN);c.fillStyle='#fff';c.font='900 130px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('AED',350,138);})}));add(g,sign,0,H/2+.13,.03);
+  const g=new THREE.Group(),W=.42,H=.46,D=.2,t=.02,F0='"Noto Sans TC","PingFang TC",sans-serif';
+  add(g,box(W,H,t,'#cfcabd'),0,0,t/2);add(g,box(t,H,D,IVORY),-W/2,0,D/2);add(g,box(t,H,D,IVORY),W/2,0,D/2);
+  add(g,box(W+t,t,D,IVORY),0,H/2,D/2);add(g,box(W+t,t,D,IVORY),0,-H/2,D/2);
+  const door=new THREE.Group();add(g,door,-W/2,0,D);const up=.105,low=.06,side=.045;
+  add(door,box(W,up,.022,IVORY),W/2,H/2-up/2);add(door,box(W,low,.022,IVORY),W/2,-H/2+low/2);add(door,box(side,H,.022,IVORY),side/2,0);add(door,box(side,H,.022,IVORY),W-side/2,0);
+  const glass=new THREE.Mesh(new THREE.PlaneGeometry(W-side*2,H-up-low),new THREE.MeshStandardMaterial({color:'#9fb4b8',transparent:true,opacity:.16,roughness:.1,side:THREE.DoubleSide,depthWrite:false}));add(door,glass,W/2,(low-up)/2,0);
+  const plane=(p,w,h,tex)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex,transparent:true}));p.add(m);return m;};
+  plane(door,W,up,canvasTex(1024,256,c=>{c.fillStyle=RED;c.textAlign='center';c.font=`900 60px ${F0}`;c.fillText('AED',112,72);heart(c,112,160,66,RED,IVORY);c.textAlign='left';c.font=`700 82px ${F0}`;c.fillText('自動體外心臟去顫器',222,128,760);c.font='600 46px sans-serif';c.fillText('Automated External Defibrillator',224,196,756);})).position.set(W/2,H/2-up/2,.0125);
+  add(door,box(.018,.11,.03,'#d9d2bd'),W-.022,0,.02);
+  [-1,1].forEach(s=>{const m=plane(g,D-.03,H-.05,canvasTex(256,640,c=>{c.fillStyle=RED;c.textAlign='center';c.font=`900 58px ${F0}`;c.fillText('AED',128,60);heart(c,128,132,62,RED,IVORY);c.font=`700 44px ${F0}`;[...'自動體外心臟去顫器'].forEach((k,i)=>c.fillText(k,128,250+i*46));}));m.position.set(s*(W/2+.0112),0,D/2);m.rotation.y=s*Math.PI/2;});
+  /* 牆上伸出來的紅色側牌：兩面都有字，圓的那一端朝外 */
+  [-1,1].forEach(s=>{const m=plane(g,.3,.17,canvasTex(600,340,(c,w,h)=>{const wall=s>0?w:0,X=v=>s>0?w-v:v;c.beginPath();c.moveTo(wall,0);c.lineTo(X(430),0);c.arc(X(430),170,170,-Math.PI/2,Math.PI/2,s>0);c.lineTo(wall,h);c.closePath();c.fillStyle='#fff';c.fill();
+      c.beginPath();c.moveTo(wall,14);c.lineTo(X(430),14);c.arc(X(430),170,156,-Math.PI/2,Math.PI/2,s>0);c.lineTo(wall,h-14);c.closePath();c.fillStyle='#c4141f';c.fill();c.fillStyle='#fff';c.textAlign='center';c.font='900 64px sans-serif';c.fillText('AED',X(455),100);heart(c,X(455),190,82,'#fff','#c4141f');
+      c.font=`700 60px ${F0}`;c.fillText('自動體外',X(190),160,300);c.fillText('心臟去顫器',X(190),232,300);}));m.position.set(s*.002,H/2+.16,.15);m.rotation.y=s*Math.PI/2;});
   const lamp=new THREE.Mesh(new THREE.SphereGeometry(.02,16,10),new THREE.MeshBasicMaterial({color:'#ff9a2e'}));add(g,lamp,.15,H/2+.03,.12);
   const doorHit=hitBox(g,W+.06,H+.06,.09,0,0,D+.02);
   bake(door);bake(g,[door]);
   return {g,door,doorHit,lamp};
 }
 
-/* ---------- AED 主機：平放，原點在底部中央，蓋子往 -z 掀 ---------- */
+/* ---------- AED 主機：平放，原點在底部中央，袋子的蓋子往 -z 掀 ----------
+ * 照學校的訓練機：深藍灰機身、黃色圖示面板、1 綠色電源、2 貼片圖、3 橙色電擊鈕；貼片放在灰盒裡 */
+export const KEYS={power:{x:.1,z:-.066},shock:{x:.1,z:.066}};
 export function makeAed(){
-  const g=new THREE.Group();
-  add(g,box(.28,.075,.23,CREAM,.02),0,.0375,0);
-  [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([x,z])=>add(g,box(.06,.08,.05,GREEN,.015),x*.118,.0385,z*.095));
-  const handle=new THREE.Mesh(new THREE.TorusGeometry(.045,.01,10,20,Math.PI),mat('#59636b'));handle.rotation.x=Math.PI/2;add(g,handle,0,.04,.112);
-  const btn=new THREE.Mesh(new THREE.CylinderGeometry(.042,.045,.014,32),mat(GREEN,{emissive:'#1fbf6a',emissiveIntensity:0}));add(g,btn,-.03,.081,.015);
-  const face=new THREE.Mesh(new THREE.CircleGeometry(.036,32),new THREE.MeshBasicMaterial({map:logoTex(),transparent:true}));face.rotation.x=-Math.PI/2;add(btn,face,0,.0078,0);
-  /* 電擊鈕：橘色、閃電圖示 */
-  const shock=new THREE.Mesh(new THREE.CylinderGeometry(.026,.029,.014,28),mat('#e8641e',{emissive:'#ff7a1a',emissiveIntensity:0}));add(g,shock,.075,.081,.062);
-  const bolt=new THREE.Mesh(new THREE.CircleGeometry(.022,28),new THREE.MeshBasicMaterial({map:canvasTex(128,128,c=>{c.fillStyle='#e8641e';c.beginPath();c.arc(64,64,62,0,7);c.fill();c.fillStyle='#fff';c.beginPath();[[74,14],[32,72],[60,72],[50,114],[96,54],[68,54]].forEach(([x,y],i)=>c[i?'lineTo':'moveTo'](x,y));c.fill();}),transparent:true}));bolt.rotation.x=-Math.PI/2;add(shock,bolt,0,.0078,0);
-  const led=new THREE.Mesh(new THREE.SphereGeometry(.007,12,8),new THREE.MeshBasicMaterial({color:'#5b6168'}));add(g,led,.07,.078,-.05);
-  for(let i=0;i<4;i++)add(g,box(.04,.003,.004,'#59636b',.001),.07,.076,.0+i*.012);
-  const lid=new THREE.Group();add(g,lid,0,.076,-.113);
-  add(lid,box(.28,.03,.23,GREEN,.014),0,.015,.115);
-  const lt=new THREE.Mesh(new THREE.CircleGeometry(.07,32),new THREE.MeshBasicMaterial({map:logoTex(),transparent:true}));lt.rotation.x=-Math.PI/2;add(lid,lt,0,.0312,.115);
-  const guide=new THREE.Mesh(new THREE.PlaneGeometry(.17,.19),new THREE.MeshBasicMaterial({map:canvasTex(460,512,(c,w,h)=>{c.fillStyle='#fff';c.fillRect(0,0,w,h);bodyIcon(c,w/2,h*.55,250);})}));
-  guide.rotation.set(Math.PI/2,0,0);add(lid,guide,0,-.0012,.115);
-  const hit=hitBox(g,.32,.15,.28,0,.06,0),powerHit=hitBox(g,.12,.05,.12,-.03,.1,.015),shockHit=hitBox(g,.08,.05,.08,.075,.1,.062);
-  bake(lid);bake(g,[lid,btn,shock]);
-  return {g,lid,btn,shock,led,hit,powerHit,shockHit};
+  const g=new THREE.Group(),K=KEYS;
+  add(g,box(.29,.05,.24,NAVY,.016),0,.025,0);add(g,box(.27,.05,.22,SLATE,.02),0,.0505,0);
+  const top=new THREE.Mesh(new THREE.PlaneGeometry(.258,.208),new THREE.MeshStandardMaterial({roughness:.7,map:canvasTex(1032,832,(c,w,h)=>{
+    c.fillStyle=SLATE;c.fillRect(0,0,w,h);rr(c,0,0,w,740,60);c.fillStyle='#2f3d55';c.fill();rr(c,210,120,470,560,46);c.fillStyle='#f3df1d';c.fill();bodyIcon(c,430,430,250,undefined,'#f3df1d');
+    c.fillStyle='#2b5f9e';c.beginPath();c.arc(610,205,40,0,7);c.fill();c.fillStyle='#fff';c.font='700 56px serif';c.textAlign='center';c.textBaseline='middle';c.fillText('i',610,208);
+    c.font='900 92px sans-serif';c.fillText('1',772,416-66*4);c.fillText('2',772,416);c.fillText('3',772,416+66*4);c.font='700 30px sans-serif';c.fillText('ON/OFF',880,34);})}));top.rotation.x=-Math.PI/2;add(g,top,0,.0763,0);
+  const handle=new THREE.Mesh(new THREE.TorusGeometry(.045,.01,10,20,Math.PI),mat('#20283a'));handle.rotation.x=Math.PI/2;add(g,handle,0,.035,.117);
+  const key=(k,r,color,draw)=>{const b=new THREE.Mesh(new THREE.CylinderGeometry(r,r+.003,.014,32),mat(color,{emissive:color,emissiveIntensity:0}));add(g,b,k.x,.081,k.z);
+    const f=new THREE.Mesh(new THREE.CircleGeometry(r*.86,32),new THREE.MeshBasicMaterial({map:canvasTex(128,128,c=>{c.fillStyle=color;c.beginPath();c.arc(64,64,62,0,7);c.fill();c.strokeStyle=c.fillStyle='#fff';draw(c);}),transparent:true}));f.rotation.x=-Math.PI/2;add(b,f,0,.0078,0);return b;};
+  const btn=key(K.power,.025,'#1fa765',c=>{c.lineWidth=10;c.lineCap='round';c.beginPath();c.arc(64,68,28,-.95,Math.PI+.95);c.stroke();c.beginPath();c.moveTo(64,26);c.lineTo(64,62);c.stroke();});
+  const shock=key(K.shock,.027,'#ee6a1f',c=>{c.beginPath();[[74,14],[32,72],[60,72],[50,114],[96,54],[68,54]].forEach(([x,y],i)=>c[i?'lineTo':'moveTo'](x,y));c.fill();});
+  const led=new THREE.Mesh(new THREE.SphereGeometry(.004,12,8),new THREE.MeshBasicMaterial({color:'#5b6168'}));add(g,led,.123,.0775,-.095);
+  const lid=new THREE.Group();add(g,lid,0,.076,-.118);add(lid,box(.29,.028,.24,RED,.013),0,.015,.118);
+  const lt=new THREE.Mesh(new THREE.PlaneGeometry(.21,.175),new THREE.MeshBasicMaterial({map:bagTex()}));lt.rotation.x=-Math.PI/2;add(lid,lt,0,.0296,.118);
+  const inside=new THREE.Mesh(new THREE.PlaneGeometry(.265,.215),mat(NAVY));inside.rotation.x=Math.PI/2;add(lid,inside,0,.0004,.118);
+  /* 灰色貼片盒：打開攤平在機器前面，兩格各放一片 */
+  const tray=new THREE.Group();tray.rotation.x=.25;add(g,tray,0,.03,.2);[-1,1].forEach(s=>{add(tray,box(.122,.018,.152,'#8d9499',.012),s*.0645,-.004,0);add(tray,box(.104,.004,.134,'#6d757b',.008),s*.0645,.0055,0);});tray.visible=false;
+  const hit=hitBox(g,.32,.15,.28,0,.06,0),powerHit=hitBox(g,.075,.05,.08,K.power.x,.1,K.power.z),shockHit=hitBox(g,.075,.05,.08,K.shock.x,.1,K.shock.z);
+  bake(lid);bake(tray);bake(g,[lid,btn,shock,tray]);
+  return {g,lid,btn,shock,led,tray,hit,powerHit,shockHit};
 }
+/* 白色貼片：上面的圖畫出要貼的位置（虛線框＋紅箭頭） */
 export function makePad(which){
   const g=new THREE.Group(),tex=canvasTex(384,512,(c,w,h)=>{
-    rr(c,0,0,w,h,60);c.fillStyle=GREEN;c.fill();rr(c,18,18,w-36,h-36,46);c.fillStyle='#fdfbf4';c.fill();bodyIcon(c,w/2,h*.56,215,which);});
+    rr(c,3,3,w-6,h-6,120);c.fillStyle='#fdfcf8';c.fill();c.lineWidth=6;c.strokeStyle='#c9c6bd';c.stroke();c.save();c.clip();c.fillStyle='#c62845';c.fillRect(0,h-92,w,92);c.restore();
+    const cy=h*.5,s=205,r=which==='right';bodyIcon(c,w/2,cy,s,which);const x=w/2+(r?-.19:.23)*s,y=cy+(r?-.165:.185)*s;c.setLineDash([12,9]);c.lineWidth=5;c.strokeStyle='#d3203c';rr(c,x-.17*s,y-.21*s,.34*s,.42*s,20);c.stroke();c.setLineDash([]);
+    const d=r?1:-1,e=x-d*.24*s;c.fillStyle='#d3203c';c.beginPath();[[0,0],[-34,-26],[-34,-10],[-74,-10],[-74,10],[-34,10],[-34,26]].forEach(([a,b],i)=>c[i?'lineTo':'moveTo'](e+a*d,y+b));c.fill();});
   const m=new THREE.MeshStandardMaterial({map:tex,transparent:true,roughness:.8,side:THREE.DoubleSide});
   const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.095,.125),m);g.add(mesh);
   const hit=hitBox(g,.13,.16,.05);
@@ -181,4 +191,13 @@ export function makeExit(){
   const g=new THREE.Group(),bg=new THREE.Mesh(new THREE.PlaneGeometry(.58,.34),new THREE.MeshBasicMaterial({transparent:true,map:canvasTex(1024,600,c=>{rr(c,6,6,1012,588,50);c.fillStyle='rgba(16,27,38,.97)';c.fill();c.lineWidth=8;c.strokeStyle='#ffd34d';c.stroke();c.textAlign='center';c.fillStyle='#ffd98a';c.font=`700 92px ${F}`;c.fillText('要結束嗎？',512,150);c.fillStyle='#fff';c.font=`500 50px ${F}`;c.fillText('結束後會回到開始畫面，這次的進度不會保留。',512,260,940);})}));bg.renderOrder=5;g.add(bg);
   const yes=pill(.24,.08,'#b8492f'),no=pill(.24,.08);yes.set('結束');no.set('繼續玩');[yes,no].forEach((b,i)=>{b.g.position.set(i?.135:-.135,-.09,.01);g.add(b.g);});
   g.visible=tag.g.visible=false;return {tag,tagHit,g,yes:yes.g,no:no.g,yesHit:hitBox(yes.g,.25,.09,.03),noHit:hitBox(no.g,.25,.09,.03)};
+}
+/* 假人定位：地板格線、變綠的格子，和三顆按鈕 */
+export function makeFinder(){
+  const grid=new THREE.Mesh(new THREE.PlaneGeometry(4,4).rotateX(-Math.PI/2),new THREE.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:'varying vec3 w;varying vec2 q;void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;q=position.xz;gl_Position=projectionMatrix*viewMatrix*p;}',
+    fragmentShader:'varying vec3 w;varying vec2 q;float l(float s,float t){vec2 a=abs(fract(w.xz/s-.5)-.5)*s,f=fwidth(w.xz);vec2 k=1.-smoothstep(vec2(t),vec2(t)+f*1.2,a);return max(k.x,k.y);}void main(){float a=max(l(.1,.0008)*.45,l(.5,.0022)*.95)*(1.-smoothstep(1.2,2.,length(q)));gl_FragColor=vec4(.55,1.,.82,a);}'}));grid.renderOrder=1;
+  const MAX=1200,tiles=new THREE.InstancedMesh(new THREE.BoxGeometry(.044,.004,.044),new THREE.MeshBasicMaterial({color:'#2bff93',transparent:true,opacity:.7,depthWrite:false,depthTest:false}),MAX);tiles.frustumCulled=false;tiles.renderOrder=4;tiles.count=0;
+  const g=new THREE.Group();g.add(grid,tiles);g.visible=false;const M=new THREE.Matrix4();
+  const board=new THREE.Group(),names=[['swap','頭腳對調','#3c6e9e'],['ok','對準了',GREEN],['again','重新找','#5b6672']],keys={};names.forEach(([k,t,c],i)=>{const p=pill(.17,.065,c);p.set(t);p.g.position.x=(i-1)*.185;board.add(p.g);keys[k]={g:p.g,hit:hitBox(p.g,.175,.075,.03)};});board.visible=false;
+  return {g,grid,tiles,board,keys,show(cells,size){let n=0;for(const c of cells){if(n>=MAX)break;tiles.setMatrixAt(n++,M.makeTranslation(c.x*size,c.y+.006,c.z*size));}tiles.count=n;tiles.instanceMatrix.needsUpdate=true;}};
 }
