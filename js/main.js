@@ -1,11 +1,12 @@
 /* 急救王國 透視解謎 試驗版：環境安全 → 反應 → 呼吸 → 求救 → 拿 AED → 貼片 → 分析 → 電擊
- * 眼鏡：WebXR immersive-ar（透視）。電腦：滑鼠預覽，流程完全相同。不登入、不連線、不存任何資料。 */
+ * 眼鏡：WebXR immersive-ar（透視）。電腦：滑鼠預覽，流程完全相同。不登入。練習不連線、不存任何資料；考試會把成績上傳到老師的試算表。 */
 import * as THREE from 'three';
 import {makeCasualty} from './casualty.js';
 import {hitBox,makeCabinet,makeAed,makePad,makePanel,makeTutor,makeArrow,makeBubble,makeExit,makeFinder,KEYS,padOnSkin,nearest} from './models.js';
 import {makeScenery,seaSound,WIN} from './scenery.js';
 import {makePlaza,PLAZA_R} from './plaza.js';
-import {TEXT,VOICE,LOOP} from './content.js';
+import {TEXT,EXAM,VOICE,LOOP} from './content.js';
+import {makeExam,HINT_SEC,STATUS,checkCode,enqueue,flush,waiting} from './exam.js';
 import {CELL,CHEST,makeMap,detect,byGaze} from './calib.js';
 import {makeHand,gripping} from './hands.js';
 
@@ -62,20 +63,48 @@ function moveTo(o,pos,quat,sec=.35,end){const p0=o.position.clone(),q0=o.quatern
 const BTN_Y=aed.btn.position.y,TUT_Y=tutor.push.btn.position.y;let shirtBack=null;
 let step='idle',started=0,wrongs=0,active=false;
 const P=new Map(pads.map(p=>[p,{state:'hidden'}]));
-const say=(k,color)=>panel.set(TEXT[k],color);
-function goStep(s){step=s;gaze=0;loopN=0;scan=SCANS[s]?newScan(s):null;taps.L=taps.R=false;if(scan)showScan();else if(TEXT[s])say(s);
-  panel.btn2.visible=s==='done';panel.btn.position.x=s==='done'?-.23:0;panel.btn.visible=/^tut/.test(s)||s==='done';if(panel.btn.visible)panel.label(s==='done'?'再玩一次':'跳過練習');}
+/* ---------- 考試 ---------- 
+ * who：開始頁填的資料；exam：這一次的評分（練習時是 null）。卡住 HINT_SEC 秒才顯示提示，那一項記「看過提示」。 */
+let who=null,exam=null,hinted=false,stuck=0,oneTap=0,bodyClear=false,clearT=0,awayT=0;
+const HINT={safe:'safe',tap:'tap',breath:'breath',call:'call',find:'bring',open:'bring',take:'bring',power:'power',shirt:'shirt',look:null,pads:'pads',analyze:'clear1',shock:'clear2'};
+const PASS={tap:'safe',breath:'tap',call:'breath',find:'call',power:'bring',shirt:'power',look:'shirt',shock:'clear1'};
+const quiet=()=>!!exam&&!hinted;
+function words(k){const t=TEXT[k];if(!quiet())return t;return EXAM[k]||{title:t.title,body:''};}
+function tickExam(dt){
+  if(!exam||exam.sent)return;
+  if(step==='safe'){  /* 還沒看環境就碰傷者；剛對準假人時手可能還在上面，先等手離開 */
+    const hit=pointers.some(p=>p.kind==='xr'&&p.on&&(!isHand(p)||p.hand.ok)&&(onBody(tipOf(p))||onBody(graspOf(p))));
+    if(hit){if(bodyClear){exam.err('safe','還沒看環境就碰傷者');bad();}bodyClear=false;clearT=0;}else if((clearT+=dt)>.5)bodyClear=true;}
+  if(step==='tap'&&taps.L!==taps.R){const t=oneTap;oneTap+=dt;if(t<6&&oneTap>=6)exam.err('tap','只拍一側肩膀');}
+  if(hinted||!(step in HINT))return;
+  if(pointers.some(p=>p.held||p.pull)||(step==='breath'&&gaze>0)){stuck=0;return;}
+  if((stuck+=dt)<HINT_SEC)return;
+  hinted=true;tone(520,0,.2);const k=HINT[step];
+  if(k==='pads')pads.forEach(p=>{if(P.get(p).state!=='on')exam.hint(p.which);});else if(step==='shock'&&scan.ok)exam.hint('press');else if(k)exam.hint(k);
+  if(scan)showScan();else say(step);
+}
+/* 做到一半離開也會記錄，沒做的項目 0 分 */
+let lastResult=null;
+function submit(){
+  const e=exam,sec=Math.round((performance.now()-started)/1000),rec=e.record(sec);e.sent=true;const kept=enqueue(rec);
+  lastResult={who:`${rec.cls}　${rec.seat} 號　${rec.name}`,total:rec.total,rows:e.rows(),time:mmss(sec),status:STATUS.busy,ok:false,finished:rec.finished};
+  const r=lastResult;flush(rec.code).then(s=>{r.status=kept||s==='ok'?STATUS[s]:'這台裝置無法暫存，請先截圖給老師';r.ok=kept&&s==='ok';if(r===lastResult&&r.shown)panel.score(r);showCard();});return r;
+}
+const mmss=t=>`${Math.floor(t/60)} 分 ${t%60} 秒`;
+const say=(k,color)=>panel.set(words(k),color);
+function goStep(s){step=s;hinted=false;stuck=oneTap=awayT=0;if(exam&&PASS[s])exam.pass(PASS[s]);gaze=0;loopN=0;scan=SCANS[s]?newScan(s):null;taps.L=taps.R=false;if(scan)showScan();else if(TEXT[s])say(s);
+  panel.btn2.visible=s==='done';panel.btn.position.x=s==='done'?-.23:0;panel.btn.visible=/^tut/.test(s)||s==='done';if(panel.btn.visible)panel.label(s==='done'?(exam?'再考一次':'再玩一次'):'跳過練習');}
 const wait=(sec,fn)=>anim(Math.max(.01,sec),()=>{},fn);
 
 /* ---------- 判斷現場、確認沒人碰到傷者 ----------
- * 眼鏡只知道頭的方向，所以「左看右看」是看頭轉了多少。以下都是操作參數，不是醫學數字；breath 是 K1-2 的「約 10 秒」 */
+ * 眼鏡只知道頭的方向，所以「左看右看」是看頭轉了多少。以下都是操作參數，不是醫學數字；breath 是最長秒數，一半（5 秒）是最短：老師 2026-12-25 指定 5～10 秒 */
 const RULE={side:.7,sideBody:.5,arms:.8,oneArm:.4,breath:10,dt:.05};
 const SCANS={safe:{th:RULE.side},analyze:{th:RULE.sideBody,arms:true,bad:'touched'},shock:{th:RULE.sideBody,arms:true,bad:'touched2'}};
 let scan=null,gaze=0,early=0,touches=0;const taps={L:false,R:false};
 const chest=()=>body.g.localToWorld(V(0,.2,-.3)),yawOf=d=>Math.atan2(-d.x,-d.z),wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const sees=(p,tol)=>camera.getWorldDirection(V()).angleTo(p.clone().sub(headPos()))<tol;
 function newScan(k){const d=chest().sub(headPos()).setY(0);return {k,L:false,R:false,arms:!SCANS[k].arms,clear:!SCANS[k].arms,ok:false,bad:null,t:0,ct:0,yaw:yawOf(d.length()>.25?d:headDir())};}
-function showScan(){const c=SCANS[scan.k],k=scan.ok&&scan.k==='shock'?'press':scan.bad||scan.k;panel.set({...TEXT[k],checks:k==='press'?null:[...(c.arms?[['雙手張開',scan.arms]]:[]),['看左邊',scan.L],['看右邊',scan.R]]},scan.bad?'#ffb35c':k==='press'?'#ff9a4d':undefined);}
+function showScan(){const c=SCANS[scan.k],k=scan.ok&&scan.k==='shock'?'press':scan.bad||scan.k;panel.set({...words(k),checks:k==='press'||quiet()?null:[...(c.arms?[['雙手張開',scan.arms]]:[]),['看左邊',scan.L],['看右邊',scan.R]]},scan.bad?'#ffb35c':k==='press'?'#ff9a4d':undefined);}
 /* 手（或手把）是不是碰到傷者的頭和身體 */
 const onBody=p=>{const l=body.g.worldToLocal(p.clone());return Math.abs(l.x)<.27&&l.y<.33&&l.y>-.1&&l.z>-.88&&l.z<.2;};
 function armsOpen(now){
@@ -89,21 +118,21 @@ function tickScan(dt,now){
   if(c.arms&&xr){
     const hit=pointers.some(p=>p.kind==='xr'&&p.on&&(!isHand(p)||p.hand.ok)&&(onBody(tipOf(p))||onBody(graspOf(p))));
     if(!scan.clear){scan.ct=hit?0:scan.ct+dt;if(scan.ct>.4)scan.clear=true;return;}  /* 剛貼完貼片，手還在胸口：先等手離開 */
-    if(hit){touches++;bad();const k=scan.k;scan=newScan(k);scan.bad=c.bad;showScan();return;}
+    if(hit){touches++;bad();const k=scan.k;if(exam)exam.err(k==='shock'?'clear2':'clear1','碰到傷者');scan=newScan(k);scan.bad=c.bad;showScan();return;}
     if(!scan.arms){scan.t=armsOpen(now)?scan.t+dt:0;if(scan.t<.3)return;setArms();return;}
   }
   if(scan.ok||!scan.arms)return;
   const d=camera.getWorldDirection(V());if(Math.hypot(d.x,d.z)<.3)return;const e=wrapA(yawOf(d)-scan.yaw);
-  if(e>c.th&&!scan.L){scan.L=true;tone(760);showScan();}if(e<-c.th&&!scan.R){scan.R=true;tone(760);showScan();}
-  if(!scan.L||!scan.R)return;scan.ok=true;good();
+  if(e>c.th&&!scan.L){scan.L=true;stuck=0;tone(760);showScan();}if(e<-c.th&&!scan.R){scan.R=true;stuck=0;tone(760);showScan();}
+  if(!scan.L||!scan.R)return;scan.ok=true;good();if(scan.k==='shock'){hinted=false;stuck=0;}
   if(scan.k==='safe'){step='opening';wait(.6,()=>goStep('tap'));}
   else if(scan.k==='analyze'){  /* 至少講完「遠離病患、分析心臟節律」，再等一下才有結果 */
     step='opening';const left=()=>Math.max(0,(voiceEnd-performance.now())/1000)+.15,end=()=>wait(left()+1.5,()=>goStep('shock'));wait(left(),()=>{if(loopN<2)voice('analyzing',aedAt());end();});}
   else showScan();
 }
-function setArms(){scan.arms=true;scan.bad=null;tone(660);showScan();stepBack();}
+function setArms(){stuck=0;scan.arms=true;scan.bad=null;tone(660);showScan();stepBack();}
 const aedAt=()=>aed.g.getWorldPosition(V());
-function tap(side){if(taps[side])return;taps[side]=true;tone(180,0,.1,.3);tone(520,.05,.08,.12);if(!taps.L||!taps.R)return;
+function tap(side){if(taps[side])return;taps[side]=true;stuck=0;tone(180,0,.1,.3);tone(520,.05,.08,.12);if(!taps.L||!taps.R)return;
   step='opening';wait(.7,()=>{say('noresp');wait(2.2,()=>goStep('breath'));});}
 /* 三位路人依序說話；說要壓胸的那位會走到傷者旁邊 */
 const seen=()=>port.g.visible?port.people.filter(p=>p.g.visible):[];
@@ -123,8 +152,9 @@ function behindMe(){
 /* 開頭的操作練習：球和按鈕放在玩家前面伸手可及的地方 */
 function startPlay(){if(!renderer.xr.isPresenting){endTut();return;}seatTut();goStep('tutTouch');}
 function seatTut(){const h=headPos(),d=chest().sub(h).setY(0).normalize(),p=h.clone().addScaledVector(d,.42);p.y=Math.max(.5,h.y-.4);tutor.home=p;ball.g.position.copy(p);ball.g.quaternion.identity();tutor.push.g.position.copy(p);tutor.push.g.rotation.y=yawOf(d);}
-function endTut(){started=performance.now();goStep('safe');}
+function endTut(){started=performance.now();exam=who?makeExam(who,renderer.xr.isPresenting?(manikin?'眼鏡＋假人':'眼鏡'):'電腦預覽'):null;bodyClear=false;clearT=0;goStep('safe');}
 function reset(){
+  exam=null;hinted=false;
   anims.clear();pointers.forEach(p=>{p.held=p.pull=p.over=null;p.armed=false;});shirtBack=null;aed.btn.position.y=aed.shock.position.y=BTN_Y;tutor.push.btn.position.y=TUT_Y;started=0;wrongs=early=touches=0;hush();helper=null;bubble.s.visible=false;
   body.g.visible=false;cab.g.visible=false;aed.g.visible=false;ring.visible=false;port.g.visible=false;body.setShirt(0);cab.door.rotation.y=0;aed.lid.rotation.x=0;aed.tray.visible=false;finder.g.visible=finder.board.visible=false;closeEyes();pointers.forEach(p=>{p.drag=null;});
   aed.led.material.color.set('#5b6168');aed.btn.material.emissiveIntensity=aed.shock.material.emissiveIntensity=0;for(const k in body.hints)body.hints[k].visible=false;
@@ -326,7 +356,7 @@ const items=[
   {hit:cab.doorHit,touch:.03,on:()=>step==='find'||step==='open',act(){good();goStep('opening');anim(.7,k=>{cab.door.rotation.y=-1.95*k;},()=>goStep('take'));}},
   {hit:aed.hit,reach:.09,on:()=>step==='take'&&!pointers.some(p=>p.held===aed),grab:'aed'},
   {hit:aed.powerHit,push:{o:aed.g,x:KEYS.power.x,y:KEYS.power.z,rx:.045,ry:.045,flat:true,top:.088,deep:.007,btn:aed.btn,y0:BTN_Y},on:()=>step==='power',act(){good();aed.led.material.color.set('#3dff8f');aed.btn.material.emissiveIntensity=.6;showPads();}},
-  {hit:aed.shockHit,push:{o:aed.g,x:KEYS.shock.x,y:KEYS.shock.z,rx:.045,ry:.045,flat:true,top:.088,deep:.007,btn:aed.shock,y0:BTN_Y},on:()=>step==='shock',act(){if(scan.ok)finish();else{early++;bad();panel.set(TEXT.early,'#ffb35c');}}},
+  {hit:aed.shockHit,push:{o:aed.g,x:KEYS.shock.x,y:KEYS.shock.z,rx:.045,ry:.045,flat:true,top:.088,deep:.007,btn:aed.shock,y0:BTN_Y},on:()=>step==='shock',act(){if(scan.ok)finish();else{early++;bad();if(exam)exam.err('clear2','太早按電擊鈕');panel.set(quiet()?{title:TEXT.early.title,body:''}:TEXT.early,'#ffb35c');}}},
   {hit:body.shirtHit,reach:.05,pull:true,on:()=>step==='shirt'&&!pointers.some(p=>p.pull),act(){openShirt(0);}},
   ...pads.map(p=>({hit:p.hit,on:()=>(step==='pads'||step==='look')&&P.get(p).state==='home',grab:p,reach:.045})),
   {hit:panel.btn2Hit,push:{o:panel.btn2,x:0,y:0,rx:.2,ry:.07,top:0,deep:.004},exact:true,on:()=>panel.btn2.visible,act:quit},
@@ -408,23 +438,25 @@ function release(ptr){
     let q=o.g.getWorldPosition(V());if(ptr.kind==='mouse')q=floorPoint(ptr,4)||q;q.y=0;
     const chest=body.g.localToWorld(V(0,0,-.3)).setY(0);
     if(q.distanceTo(chest)<1.25){const s=aedSpot();goStep('opening');moveTo(aed.g,s.p,s.q,.4,()=>{good();anim(.5,k=>{aed.lid.rotation.x=-1.85*k;},()=>goStep('power'));});}
-    else{const e=new THREE.Euler().setFromQuaternion(aed.g.quaternion,'YXZ');moveTo(aed.g,q,new THREE.Quaternion().setFromAxisAngle(V(0,1,0),e.y),.35);say('far','#ffb35c');bad();}
+    else{const e=new THREE.Euler().setFromQuaternion(aed.g.quaternion,'YXZ');moveTo(aed.g,q,new THREE.Quaternion().setFromAxisAngle(V(0,1,0),e.y),.35);if(exam)exam.err('bring','放得離傷者太遠');say('far','#ffb35c');bad();}
     return;
   }
   const i=pads.indexOf(o),s=s0,t=body.targets[o.which],st=P.get(o);
   if(s){const goal=nearest(padCenter(t));
     if(s.p.distanceTo(goal.p)<.075){
-      st.state='on';o.mesh.visible=false;st.skin=new THREE.Mesh(padOnSkin(t.th,t.z),o.mat);body.g.add(st.skin);body.hints[o.which].visible=false;
+      st.state='on';if(exam){exam.pass(o.which);hinted=false;stuck=0;}o.mesh.visible=false;st.skin=new THREE.Mesh(padOnSkin(t.th,t.z),o.mat);body.g.add(st.skin);body.hints[o.which].visible=false;
       o.g.position.copy(body.g.localToWorld(goal.p.clone()));good();pulse(ptr,.8,80);
       if(pads.every(p=>P.get(p).state==='on'))goStep('analyze');else say('one');return;
     }
-    wrongs++;body.hints[o.which].visible=true;say('wrong','#ffb35c');
+    wrongs++;if(exam)exam.err(o.which,'貼錯位置');body.hints[o.which].visible=!quiet()||exam.m[o.which].err>1;say('wrong','#ffb35c');
   }else say('miss','#ffb35c');
   bad();const h=padHome(i);st.state='moving';moveTo(o.g,h.p,h.q,.45,()=>{st.state='home';});
 }
 const padCenter=t=>{const g=padOnSkin(t.th,t.z),a=g.attributes.position,m=60;const v=V().fromBufferAttribute(a,m);g.dispose();return v;};
 function finish(){  /* 按下電擊鈕 */
   const t=Math.round((performance.now()-started)/1000);tone(90,0,.35,.5);tone(1400,0,.08,.2);hush();aed.shock.material.emissiveIntensity=0;
+  if(exam){exam.pass('clear2');exam.pass('press');const r=submit();step='opening';panel.set({title:TEXT.press.title,body:''},'#ff9a4d');
+    wait(1.6,()=>{goStep('done');panel.btn.visible=panel.btn2.visible=false;wait(5,()=>{r.shown=true;panel.score(r);panel.btn.visible=panel.btn2.visible=true;});});return;}
   step='opening';panel.set(TEXT.press,'#ff9a4d');wait(1.6,()=>{goStep('done');panel.set({...TEXT.done,tip:`用時 ${Math.floor(t/60)} 分 ${t%60} 秒｜貼錯 ${wrongs} 次｜碰到傷者 ${touches} 次｜太早按 ${early} 次`});});}
 function pulse(ptr,a,ms){try{ptr.src?.gamepad?.hapticActuators?.[0]?.pulse(a,ms);}catch(e){/* 徒手操作沒有震動 */}}
 
@@ -501,6 +533,7 @@ function followPanel(dt){
 }
 /* 黃色箭頭：目標不在視線裡時，指出該往哪邊轉 */
 function pointWay(){
+  if(quiet()){arrow.visible=false;return;}
   let to=null,side=0;
   if(scan&&!scan.ok&&scan.arms)side=!scan.L?-1:!scan.R?1:0;
   else if(step==='find'||step==='open')to=cab.g.getWorldPosition(V());
@@ -514,13 +547,16 @@ function pointWay(){
 }
 function tickStep(dt,now){
   if(scan&&step!=='opening')tickScan(dt,now);
-  if(step==='breath'){const g=gaze;if(sees(chest(),.5))gaze+=dt;if(Math.floor(g*4)!==Math.floor(gaze*4))panel.set({...TEXT.breath,bar:gaze/RULE.breath});
-    if(gaze>=RULE.breath){good();step='opening';say('nobreath');wait(3,()=>goStep('call'));}}
+  if(step==='breath'){const g=gaze;const on=sees(chest(),.5),min=RULE.breath/2;let end=false;if(on){gaze+=dt;awayT=0;}else if(gaze>0)awayT+=dt;
+    if(!quiet()&&Math.floor(g*4)!==Math.floor(gaze*4))panel.set({...TEXT.breath,bar:gaze/RULE.breath});
+    if(awayT>.6){if(gaze>=min)end=true;else if(exam){if(gaze>1)exam.err('breath','看不到 5 秒就移開視線');gaze=awayT=0;}}  /* 練習時看不夠可以接著看，考試要重看 */
+    if(gaze>=RULE.breath+(exam?.5:0)){if(exam)exam.err('breath','看超過 10 秒');end=true;}
+    if(end){good();step='opening';say('nobreath');wait(3,()=>goStep('call'));}}
   if(step==='call'){const l=seen();if(!l.length||l.some(p=>sees(p.g.localToWorld(V(0,1.3,0)),.42)))gaze+=dt;else gaze=0;if(gaze>(l.length?.4:1.5))callHelp();}
-  tickLoop(now);
+  tickExam(dt);tickLoop(now);
   ball.g.visible=step==='tutTouch'||step==='tutGrab';tutor.push.g.visible=step==='tutPush'||(step==='opening'&&tutor.push.g.visible&&!started);
   if(ball.g.visible&&!pointers.some(p=>p.held===ball))ball.g.position.lerp(tutor.home,Math.min(1,dt*8));
-  marksTap.forEach((m,i)=>{m.visible=step==='tap'&&!taps[i?'R':'L'];m.scale.setScalar(1+.15*Math.sin(now/180));});
+  marksTap.forEach((m,i)=>{m.visible=step==='tap'&&!quiet()&&!taps[i?'R':'L'];m.scale.setScalar(1+.15*Math.sin(now/180));});
   [[aed.btn,BTN_Y],[aed.shock,BTN_Y],[tutor.push.btn,TUT_Y]].forEach(([b,y])=>{b.position.y=Math.min(y,b.position.y+dt*.15);});
   if(step==='shock')aed.shock.material.emissiveIntensity=now%700<350?2.2:.1;
   if(!renderer.xr.isPresenting){const need=!!scan&&!scan.arms&&step!=='opening';if(need!==panel.btn.visible&&step!=='done'){panel.btn.visible=need;if(need)panel.label('張開雙手');}}  /* 滑鼠沒有手，用按鈕代替 */
@@ -562,7 +598,7 @@ function tick(now,frame){
   if(step==='find'&&!asking){const h=headPos(),d=cab.g.getWorldPosition(V()).sub(h);if(camera.getWorldDirection(V()).angleTo(d)<.4)goStep('open');}
   if((step==='find'||step==='open')&&!asking&&ac&&now-beep>1300){beep=now;listen();setPan(pan,cab.g.position);
     tone(1180,0,.14,.5,pan);tone(1180,.2,.14,.5,pan);}
-  cab.lamp.material.color.set(now%1300<450?'#ff8a1e':'#7a4a20');if(step==='power')aed.btn.material.emissiveIntensity=.35+.35*Math.sin(now/200);
+  cab.lamp.material.color.set(now%1300<450?'#ff8a1e':'#7a4a20');if(step==='power'&&!quiet())aed.btn.material.emissiveIntensity=.35+.35*Math.sin(now/200);
   setVeil(dt,now);if(port.g.visible)port.face(headPos());
   tickExit(dt,now);if(!asking&&calibrating())tickCal(dt,now,frame);tickBoard(asking?0:dt);if(!asking){tickStep(dt,now);followPanel(dt);}else arrow.visible=false;panel.g.visible=!asking;cables.forEach((_,i)=>cable(i));renderer.render(scene,camera);
 }
@@ -573,12 +609,38 @@ function begin(xr){active=true;portOn=place!=='none';if(place==='plaza'){if(!pla
     plaza.soft=[];plaza.g.traverse(o=>{if(o.isGroup)o.renderOrder=-2;if(o.material?.transparent&&!plaza.soft.some(q=>q[0]===o.material))plaza.soft.push([o.material,o.material.opacity]);});}
     plaza.g.position.set(0,0,0);plaza.g.rotation.y=0;veil=manikin?0:1;warm=manikin?performance.now()+2500:0;}
   if(plaza)plaza.g.visible=plaza.pillar.visible=place==='plaza';if(portOn&&ac)stopSea=seaSound(ac);panel.g.visible=true;panel.g.userData.init=false;room.visible=!xr&&place!=='plaza';$('start').hidden=true;$('help').hidden=xr;walls=xr||place==='plaza'?[]:roomWalls();reset();}
-function leave(){active=false;unask();manikin=false;calib=null;needCal=false;pointers.forEach(p=>{if(p.hand)p.hand.update(false);});if(stopSea){stopSea();stopSea=null;}panel.g.visible=false;reset();ball.g.visible=tutor.push.g.visible=arrow.visible=false;marksTap.forEach(m=>{m.visible=false;});room.visible=false;veilG.visible=pallet.visible=false;if(plaza)plaza.g.visible=false;$('start').hidden=false;$('help').hidden=true;camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);}
+function leave(){if(exam&&!exam.sent&&started)submit();active=false;unask();manikin=false;calib=null;needCal=false;pointers.forEach(p=>{if(p.hand)p.hand.update(false);});if(stopSea){stopSea();stopSea=null;}panel.g.visible=false;reset();ball.g.visible=tutor.push.g.visible=arrow.visible=false;marksTap.forEach(m=>{m.visible=false;});room.visible=false;veilG.visible=pallet.visible=false;if(plaza)plaza.g.visible=false;$('start').hidden=false;$('help').hidden=true;if(who&&lastResult){$('xSeat').value='';$('xName').value='';}showCard();$('start').scrollTop=0;camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);}
+/* ---------- 開始頁：練習／考試、成績單、補傳 ---------- */
+let codeState='';
+{const opt=(id,a,b,f)=>{for(let i=a;i<=b;i++)$(id).add(new Option(f(i),f(i)));};opt('xClass',1,20,i=>i+' 班');opt('xSeat',1,50,i=>String(i));}
+const testing=()=>$('mExam').checked,code=()=>$('xCode').value.trim();
+function modeUi(){$('examBox').hidden=!testing();}
+$('mExam').onchange=$('mPlay').onchange=modeUi;modeUi();
+$('xCode').oninput=()=>{codeState='';$('codeMsg').textContent='';};
+$('xCode').onchange=async()=>{const c=code();if(!c)return;$('codeMsg').textContent='確認代碼中…';const s=await checkCode(c);if(c!==code())return;codeState=s;
+  $('codeMsg').textContent={ok:'代碼正確',code:'代碼不對，請再確認',net:'連不上網路，可以先考，成績會留在這台裝置等補傳',none:'老師還沒設定上傳網址，成績會先留在這台裝置'}[s];if(s==='ok'&&waiting())resend();};
+/* 填好才能開始；回傳 false 就不進去 */
+function ready(){
+  who=null;$('msg').textContent='';if(!testing()){lastResult=null;showCard();return true;}
+  const g=$('xGrade').value,c=$('xClass').value,s=$('xSeat').value,n=$('xName').value.trim();
+  const miss=[[g&&c,'班級'],[s,'座號'],[n,'姓名'],[code(),'考試代碼']].filter(r=>!r[0]).map(r=>r[1]);
+  if(miss.length){$('msg').textContent='還沒填：'+miss.join('、');return false;}
+  if(codeState==='code'){$('msg').textContent='考試代碼不對，請再確認。';return false;}
+  who={cls:g+c.replace(' ',''),seat:+s,name:n,code:code()};lastResult=null;showCard();return true;
+}
+function showCard(){
+  const r=lastResult,q=waiting();$('card').hidden=!r;$('queue').hidden=!q;$('queueText').textContent=`這台裝置有 ${q} 筆成績還沒上傳。`;if(!r)return;
+  $('cWho').textContent=r.who;$('cTotal').textContent=r.total+' 分'+(r.finished?'':'（未完成）');$('cInfo').textContent=`用時 ${r.time}｜${r.status}`;
+  $('cRows').replaceChildren(...r.rows.map(i=>{const t=document.createElement('tr');[i.name,`${i.got}/${i.max}`,i.why].forEach(v=>{const d=document.createElement('td');d.textContent=v;t.append(d);});return t;}));
+}
+async function resend(){$('queueMsg').textContent='上傳中…';const s=await flush(code());$('queueMsg').textContent=STATUS[s];if(s==='ok'&&lastResult){lastResult.status=STATUS.ok;lastResult.ok=true;}showCard();}
+$('resend').onclick=resend;$('cClose').onclick=()=>{lastResult=null;showCard();};addEventListener('online',()=>{if(waiting())resend();});
+showCard();if(waiting())resend();
 const choose=()=>{place=document.querySelector('input[name=place]:checked').value;};
-$('desk').onclick=()=>{choose();manikin=false;audio();camera.position.set(0,1.6,.6);camera.rotation.set(-.35,0,0);begin(false);};
+$('desk').onclick=()=>{if(!ready())return;choose();manikin=false;audio();camera.position.set(0,1.6,.6);camera.rotation.set(-.35,0,0);begin(false);};
 $('back').onclick=leave;
 $('xr').onclick=async()=>{
-  choose();audio();$('msg').textContent='';const mk=$('manikin').checked,vr=place==='plaza'&&!mk;  /* 配合假人要先看得到真的假人，一律用透視；廣場是全虛擬畫面，用一般 VR 模式，眼鏡的安全邊界才會出現 */
+  if(!ready())return;choose();audio();const mk=$('manikin').checked,vr=place==='plaza'&&!mk;  /* 配合假人要先看得到真的假人，一律用透視；廣場是全虛擬畫面，用一般 VR 模式，眼鏡的安全邊界才會出現 */
   try{const s=await navigator.xr.requestSession(vr?'immersive-vr':'immersive-ar',{requiredFeatures:['local-floor'],optionalFeatures:vr?['hand-tracking']:mk?['plane-detection','hand-tracking','hit-test']:['plane-detection','hand-tracking']});
     s.addEventListener('end',leave);walls=[];renderer.xr.setReferenceSpaceType('local-floor');await renderer.xr.setSession(s);manikin=mk;calib=null;begin(true);
     renderer.xr.getReferenceSpace().addEventListener('reset',()=>{if(manikin){calib=null;needCal=true;}});  /* 長按 Meta 鍵重新置中後，原本的定位就不準了 */
@@ -586,4 +648,4 @@ $('xr').onclick=async()=>{
 };
 (async()=>{let ok=false;try{ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar');}catch(e){/* 當作不支援 */}
   $('xr').disabled=!ok;$('state').textContent=ok?'這副眼鏡可以玩。':'這台裝置沒有透視功能。請用 Quest 3 的瀏覽器打開，或先用滑鼠預覽。';document.body.dataset.ready='1';})();
-if(location.hash==='#debug')window.__xr={THREE,exit,get asking(){return asking;},RULE,tutor,arrow,shoulders,said,clips,endTut,get scan(){return scan;},jump(k){const a=aedSpot();scene.attach(aed.g);aed.g.position.copy(a.p);aed.g.quaternion.copy(a.q);aed.lid.rotation.x=-1.85;aed.g.updateMatrixWorld(true);body.setShirt(1);goStep(k);},get touches(){return touches;},get early(){return early;},get spot(){return spot;},camera,body,cab,aed,pads,panel,P,get step(){return step;},get wrongs(){return wrongs;},get walls(){return walls;},padCenter,mouse,scene,port,renderer,get plaza(){return plaza;},get calib(){return calib;},map,detect,byGaze,makeMap,finder,get cal(){return cal;},get loopN(){return loopN;},LOOP,GAP,FIND,get veil(){return veil;},pallet,pointers,gripping,setWalls(w){walls=w;readWalls=()=>{};},inRoom,tryPlace(px,pz,bx,bz){camera.position.set(px,1.6,pz);camera.updateMatrixWorld(true);setBody(V(bx,0,bz));body.g.updateMatrixWorld(true);placeCabinet();placePort();scene.updateMatrixWorld(true);}};
+if(location.hash==='#debug')window.__xr={get gaze(){return gaze;},get exam(){return exam;},get hinted(){return hinted;},set stuck(v){stuck=v;},THREE,exit,get asking(){return asking;},RULE,tutor,arrow,shoulders,said,clips,endTut,get scan(){return scan;},jump(k){const a=aedSpot();scene.attach(aed.g);aed.g.position.copy(a.p);aed.g.quaternion.copy(a.q);aed.lid.rotation.x=-1.85;aed.g.updateMatrixWorld(true);body.setShirt(1);goStep(k);},get touches(){return touches;},get early(){return early;},get spot(){return spot;},camera,body,cab,aed,pads,panel,P,get step(){return step;},get wrongs(){return wrongs;},get walls(){return walls;},padCenter,mouse,scene,port,renderer,get plaza(){return plaza;},get calib(){return calib;},map,detect,byGaze,makeMap,finder,get cal(){return cal;},get loopN(){return loopN;},LOOP,GAP,FIND,get veil(){return veil;},pallet,pointers,gripping,setWalls(w){walls=w;readWalls=()=>{};},inRoom,tryPlace(px,pz,bx,bz){camera.position.set(px,1.6,pz);camera.updateMatrixWorld(true);setBody(V(bx,0,bz));body.g.updateMatrixWorld(true);placeCabinet();placePort();scene.updateMatrixWorld(true);}};

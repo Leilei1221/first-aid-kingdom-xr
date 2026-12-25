@@ -13,7 +13,7 @@ export const TEXT={
   safe:{title:'環境安全嗎？',body:'到場先看周圍有沒有危險（如推車、人群擁擠、水邊濕滑），確保自己與傷者安全再靠近。',tip:'把頭轉向左邊看，再轉向右邊看。',src:'K1-1'},
   tap:{title:'確認反應',body:'靠近後拍肩、大聲呼喚，確認傷者有沒有反應。',tip:'拍一下傷者左右兩側的肩膀。',src:'K1-1'},
   noresp:{title:'傷者沒有反應',body:'接著看有沒有呼吸。',src:'操作'},
-  breath:{title:'看呼吸',body:'同時看胸腹有沒有起伏，約 10 秒。',tip:'一直看著傷者的胸口。',src:'K1-2'},
+  breath:{title:'看呼吸',body:'同時看胸腹有沒有起伏，5～10 秒。',tip:'一直看著傷者的胸口。滿 5 秒就可以抬頭。',src:'K1-2；秒數：老師 2026-12-25 指定 5～10 秒'},
   nobreath:{title:'胸腹沒有起伏',body:'沒有反應且沒有正常呼吸，要馬上求救並開始急救，不要等。',src:'K1-1'},
   call:{title:'向路人求救',body:'抬頭看著圍觀的路人。',src:'操作'},
   find:{title:'去拿 AED',body:'AED 就在你後面！\n跟著黃色箭頭轉身，也可以聽聲音找。',src:'操作'},
@@ -47,3 +47,9 @@ export const VOICE={
 };
 /* 每個步驟 AED 要說的話：一直重複，做到了才換下一段（done 只說一遍） */
 export const LOOP={shirt:['clothes'],look:['peel'],pads:['place','icons'],analyze:['clear','analyzing'],shock:['advise','button'],done:['delivered','confirm','cpr']};
+/* 考試模式：不告訴學生下一步，只說明狀況。沒列在這裡的，AED 的話和「：」開頭照樣顯示標題，內文與小提示拿掉 */
+export const EXAM={
+  safe:{title:'考試開始',body:'有人倒在地上。\n請依照你學過的步驟急救。'},tap:{title:'請繼續',body:''},breath:{title:'請繼續',body:'覺得看夠了，就抬頭做下一步。'},call:{title:'請繼續',body:''},
+  find:{title:'請繼續',body:''},open:{title:'請繼續',body:''},take:{title:'請繼續',body:''},carry:{title:'請繼續',body:''},far:{title:'離傷者太遠了',body:''},power:{title:'AED 已放好',body:'請繼續。'},
+  one:{title:'貼好一片了',body:'請繼續。'},wrong:{title:'位置和圖示不一樣',body:'貼片回到 AED 旁邊了。'}
+};

@@ -174,10 +174,21 @@ export function makePanel(){
     if(bar!=null){rr(x,50,H-100,W-100,44,22);x.fillStyle='rgba(255,255,255,.15)';x.fill();if(bar>.03){rr(x,50,H-100,(W-100)*Math.min(1,bar),44,22);x.fillStyle='#2bbf74';x.fill();}}
     tex.needsUpdate=true;
   }
+  /* 考試成績單 */
+  function score({who,total,rows,time,status,ok}){
+    const fit=(t,max,s,w=700)=>{do{x.font=`${w} ${s}px ${F}`;s-=1;}while(x.measureText(t).width>max&&s>15);};
+    x.clearRect(0,0,W,H);rr(x,6,6,W-12,H-12,44);x.fillStyle='rgba(16,27,38,.97)';x.fill();x.lineWidth=8;x.strokeStyle='#7FD6A5';x.stroke();x.textBaseline='middle';x.textAlign='left';
+    x.fillStyle='#fff';fit(who,600,42);x.fillText(who,44,62);x.textAlign='right';x.fillStyle='#ffd98a';x.font=`700 66px ${F}`;x.fillText(`${total} 分`,W-44,64);
+    rows.forEach((r,i)=>{const X=44+(i>5?478:0),y=118+(i%6)*68,c=r.got===r.max?'#7FD6A5':r.got?'#ffd98a':'#ff9d8a';rr(x,X,y,458,60,14);x.fillStyle='rgba(255,255,255,.07)';x.fill();
+      x.textAlign='left';x.fillStyle='#fff';fit(r.name,330,29);x.fillText(r.name,X+14,y+(r.why?20:30));if(r.why){x.fillStyle='#ffc9b8';fit(r.why,345,21,500);x.fillText(r.why,X+14,y+45);}
+      x.textAlign='right';x.fillStyle=c;x.font=`700 30px ${F}`;x.fillText(`${r.got}/${r.max}`,X+444,y+30);});
+    x.textAlign='left';x.fillStyle='#c9d6dd';fit('用時 '+time+'｜壓胸與喊話沒有列入評分',560,23,500);x.fillText('用時 '+time+'｜壓胸與喊話沒有列入評分',44,556);x.textAlign='right';x.fillStyle=ok?'#7FD6A5':'#ffc27d';fit(status,370,23);x.fillText(status,W-44,556);x.textAlign='left';
+    tex.needsUpdate=true;
+  }
   const A=pill(.4,.1),B=pill(.4,.1,'#5b6672');A.set('再玩一次');B.set('結束遊戲');
   const btn=A.g,btn2=B.g;[btn,btn2].forEach((b,i)=>{b.position.set(i?.23:0,-.365,.01);b.visible=false;g.add(b);});
   const btnHit=hitBox(btn,.44,.13,.03),btn2Hit=hitBox(btn2,.44,.13,.03);
-  return {g,set,btn,btnHit,btn2,btn2Hit,label:A.set};
+  return {g,set,score,btn,btnHit,btn2,btn2Hit,label:A.set};
 }
 /* 圓角按鈕：正面朝 +z */
 function pill(w,h,color=GREEN){

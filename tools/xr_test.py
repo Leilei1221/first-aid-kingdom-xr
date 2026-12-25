@@ -1,5 +1,5 @@
 """模擬 Quest 3 走完整個流程，再用滑鼠走一次。
-用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza|cal|mix|hand|near|flow|exit|find|voice]（不寫就全部跑，可同時各跑一段）"""
+用法：先在專案根目錄 python3 -m http.server 8790，再 python3 -u tools/xr_test.py [截圖資料夾] [xr|vr|wall|pc|plaza|cal|mix|hand|near|flow|exit|find|voice|exam|examweb]（不寫就全部跑，可同時各跑一段）"""
 import os, sys, pathlib
 from playwright.sync_api import sync_playwright
 OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'shots'); OUT.mkdir(exist_ok=True)
@@ -304,6 +304,51 @@ def run(p, args):
         pg.evaluate('([a,b])=>glide(a,b)', [L('aed.g', .1, .14, -.066), L('aed.g', .1, .07, -.066)]); lookpads(pg); ok('手把前端按開機', True)
         a, b2 = L('body.g', .02, .24, -.3), L('body.g', .22, .26, -.3); pg.evaluate('p=>at(p)', a); W(); pg.evaluate('trig(1)'); W(300); ok('靠近按扳機是抓住衣服，不是直接打開', step(pg) == 'shirt'); pg.evaluate('([a,b])=>glide(a,b)', [a, b2]); until(pg, 'look'); pg.evaluate('trig(0)'); ok('手把拉開衣服', True); W(1000)
         pg.evaluate('at(wpos(__xr.pads[0].g))'); W(); pg.evaluate('sq(1)'); W(); ok('側邊鍵拿起貼片', pg.evaluate('__xr.pointers.some(p=>p.held===__xr.pads[0])')); pg.evaluate("(()=>{const p=tpos('right');aimAt([p[0],p[1]+.1,p[2]+.001],p)})()"); W(1300); ok('手把也會自動黏上', pg.evaluate('__xr.P.get(__xr.pads[0]).state') == 'on'); pg.close()
+    for M, PORT in (('exam', 8792), ('examweb', 8793)):
+        if MODE not in ('all', M): continue
+        # 考試：成績送到用假試算表執行的 gas/Code.gs
+        import subprocess, urllib.request, json
+        gas = subprocess.Popen(['node', str(pathlib.Path(__file__).parent / 'gas_mock.mjs'), str(PORT)]); G = f'http://127.0.0.1:{PORT}/'
+        get = lambda u: urllib.request.urlopen(G + u, timeout=5).read(); rows = lambda: json.loads(get('rows'))[1:]
+        def post(o): return json.loads(urllib.request.urlopen(urllib.request.Request(G, json.dumps(o).encode()), timeout=5).read())
+        try:
+            c = b.new_context(viewport={'width': 1100, 'height': 700}); c.route('**/js/config.js', lambda r: r.fulfill(content_type='text/javascript', body=f"export const GAS_URL='{G}';"))
+            pg = c.new_page(); pg.on('pageerror', lambda e: ERR.append(str(e))); W = lambda ms=400: pg.wait_for_timeout(ms)
+            if M == 'exam': pg.add_init_script(SETUP)
+            pg.goto(URL); pg.wait_for_selector('body[data-ready]')
+            def form(seat, name, code='aed119'):
+                pg.check('#mExam'); pg.select_option('#xGrade', '一年'); pg.select_option('#xClass', '5 班'); pg.select_option('#xSeat', str(seat)); pg.fill('#xName', name); pg.fill('#xCode', code); pg.press('#xCode', 'Tab')
+            S = lambda k: pg.evaluate("k=>{const r=__xr.exam.rows().find(r=>r.k===k);return [r.got,r.why]}", k)
+            if M == 'exam':
+                form(7, '測試生'); pg.wait_for_function("document.querySelector('#codeMsg').textContent==='代碼正確'"); ok('代碼核對', True); pg.click('#xr'); pg.evaluate(HELP); W(600)
+                pg.evaluate('look([0,1.6,0],[0,.4,-1.5]);aimAt([.2,1.1,-.2],[0,0,-1.5])'); W(1200); pg.evaluate('trig(1)'); W(300); pg.evaluate('trig(0)'); until(pg, 'tutTouch'); pg.evaluate('__xr.endTut()'); until(pg, 'safe')
+                at = pg.evaluate('bpos(.9,1.35,-.3)'); ok('考試不顯示箭頭', not pg.evaluate('__xr.arrow.visible')); W(900); pg.evaluate("aimAt(wpos(__xr.shoulders[0]),bpos(0,0,0))"); W(900); pg.evaluate('p=>aimAt([p[0],1,p[2]],[0,1,-3])', at); W(500)
+                ok('沒看環境就碰傷者，扣一半', pg.evaluate("__xr.exam.m.safe.err") == 1); pg.evaluate('p=>look(p,bpos(0,.2,-.3))', at); W(1500); pg.screenshot(path=OUT/'exam0_start.png'); scan(pg, False); until(pg, 'tap'); ok('環境安全 5 分', S('safe')[0] == 5, S('safe'))
+                pg.evaluate('p=>look(p,bpos(0,.2,-.3))', at); W(800); pg.screenshot(path=OUT/'exam1_tap.png'); ok('考試不標示肩膀位置', not pg.evaluate('__xr.hinted'))
+                for i in (0, 1): pg.evaluate('i=>aimAt(wpos(__xr.shoulders[i]),bpos(0,0,0))', i); W(500)
+                until(pg, 'breath'); ok('拍兩側 10 分', S('tap')[0] == 10); pg.wait_for_function('__xr.gaze>1.5', timeout=45000); pg.evaluate("lookYaw(2.5)"); pg.wait_for_function('__xr.exam.m.breath.err>0', timeout=30000); ok('看不到 5 秒扣分', pg.evaluate("__xr.exam.m.breath.err") == 1 and step(pg) == 'breath', S('breath'))
+                pg.evaluate('p=>look(p,bpos(0,.2,-.3))', at); pg.wait_for_function('__xr.gaze>5.5', timeout=60000); ok('滿 5 秒還沒抬頭，不會自動過', step(pg) == 'breath'); pg.evaluate('p=>look(p,wpos(__xr.port.people[1].g).map((v,i)=>i===1?1.3:v))', at); pg.wait_for_function("__xr.step!=='breath'", timeout=20000)
+                until(pg, 'find'); ok('5～10 秒內抬頭就過', S('breath')[0] == 5, S('breath')); ok('求救 10 分', S('call')[0] == 10); pg.evaluate("__xr.stuck=19.5"); W(1500); ok('卡住才出現提示', pg.evaluate('__xr.hinted&&__xr.arrow.visible')); pg.screenshot(path=OUT/'exam2_hint.png'); ok('看過提示記在拿 AED', pg.evaluate('__xr.exam.m.bring.hint'))
+                pg.evaluate("__xr.jump('power')"); W(900); pg.screenshot(path=OUT/'exam3_power.png'); pg.evaluate('look(bpos(1,1.1,-.3),wpos(__xr.aed.powerHit));aimAt(bpos(.85,.6,-.4),wpos(__xr.aed.powerHit))'); W(500); pg.evaluate('trig(1)'); W(300); pg.evaluate('trig(0)'); until(pg, 'shirt'); ok('電源 5 分', S('power')[0] == 5)
+                pg.evaluate("look(bpos(1,1.1,-.3),bpos(0,.1,-.35));__xr.jump('look')"); W(900); click = lambda: (pg.evaluate('trig(1)'), W(300))
+                def pad(i, w):
+                    pg.wait_for_function(f"__xr.P.get(__xr.pads[{i}]).state==='home'"); pg.evaluate(f'aimAt(bpos(.85,.6,-.4),wpos(__xr.pads[{i}].g))'); W(700); click(); pg.wait_for_function(f"__xr.P.get(__xr.pads[{i}]).state==='held'", timeout=20000)
+                    pg.evaluate("t=>{const p=tpos(t);aimAt([p[0],p[1]+.1,p[2]+.001],p)}", w); W(900); pg.evaluate('trig(0)'); W(900)
+                pad(0, 'left'); ok('貼錯扣一半，不顯示正確位置', pg.evaluate("__xr.exam.m.right.err===1&&!__xr.body.hints.right.visible"), S('right')); pg.screenshot(path=OUT/'exam4_wrong.png'); pad(0, 'right'); pad(1, 'left'); until(pg, 'analyze'); ok('貼片得分', S('right')[0] == 5 and S('left')[0] == 10)
+                pg.evaluate('look(bpos(1,1.1,-.3),bpos(0,.1,-.35))'); W(500); pg.screenshot(path=OUT/'exam5_analyze.png'); scan(pg); pg.wait_for_function("__xr.step==='shock'", timeout=60000); pg.evaluate('look(bpos(1,1.1,-.3),wpos(__xr.aed.shockHit))'); W(400)
+                def shock(): pg.evaluate('look(bpos(1,1.1,-.3),wpos(__xr.aed.shockHit));aimAt(bpos(.85,.6,-.4),wpos(__xr.aed.shockHit))'); W(500); pg.evaluate('trig(1)'); W(300); pg.evaluate('trig(0)'); W(300)
+                shock(); ok('太早按扣分', S('clear2')[1].startswith('太早按'), S('clear2')); shock(); ok('錯兩次', pg.evaluate("__xr.exam.m.clear2.err") == 2); scan(pg); pg.wait_for_function('__xr.scan.ok', timeout=45000); shock(); until(pg, 'done')
+                pg.wait_for_function('__xr.panel.btn.visible', timeout=60000); W(1500); pg.screenshot(path=OUT/'exam6_score.png'); r = rows(); ok('試算表一列', len(r) == 1 and r[0][2:5] == ['一年5班', 7, '測試生'] and r[0][6] == '是', r); ok('總分正確', r[0][5] == 5+10+5+10+2.5+5+5+5+10+10+0+5, r[0][5])
+                pg.evaluate('__xr.panel.g.visible=true'); url = pg.evaluate("__xr.panel.g.children[0].material.map.image.toDataURL()"); import base64; (OUT/'exam7_sheet.png').write_bytes(base64.b64decode(url.split(',')[1]))
+            else:
+                pg.click('#mExam'); pg.click('#desk'); ok('沒填不能開始', '還沒填：班級、座號、姓名、考試代碼' in pg.inner_text('#msg')); form(3, '=1+1', 'xxxx'); pg.wait_for_function("document.querySelector('#codeMsg').textContent.includes('不對')"); pg.click('#desk'); ok('代碼不對不能開始', pg.is_visible('#start')); pg.screenshot(path=OUT/'exam8_form.png', full_page=True)
+                form(3, '=1+1'); pg.wait_for_function("document.querySelector('#codeMsg').textContent==='代碼正確'"); pg.click('#desk'); W(500); get('down?on=1'); pg.mouse.move(600, 520); W(300); pg.mouse.click(600, 520); until(pg, 'safe'); W(500); pg.click('#back'); pg.wait_for_function("document.querySelector('#cInfo').textContent.includes('連不上')", timeout=30000)
+                ok('中途離開也有成績單，斷網留在裝置', '0 分（未完成）' in pg.inner_text('#cTotal') and pg.is_visible('#queue') and rows() == []); ok('姓名座號清空給下一位', pg.input_value('#xName') == '' and pg.input_value('#xSeat') == ''); pg.screenshot(path=OUT/'exam9_card.png', full_page=True)
+                get('down?on=0'); pg.reload(); pg.wait_for_selector('body[data-ready]'); pg.wait_for_function("document.querySelector('#queue').hidden", timeout=20000); r = rows(); ok('重開網頁自動補傳', len(r) == 1 and r[0][6] == '否' and r[0][5] == 0, r); ok('公式不會被執行', r[0][4] == "'=1+1"); ok('傳完就刪掉個資', pg.evaluate("localStorage.getItem('fa-xr-queue')") is None)
+                rec = {'action': 'add', 'id': r[0][-1], 'code': 'aed119'}; ok('同一筆不會重複', post(rec).get('again') and len(rows()) == 1); ok('代碼錯不收', post({**rec, 'code': 'no'})['error'] == 'code'); ok('不提供讀取', b'\xe6\xb8\xac' not in get('') and post({'action': 'list', 'code': 'aed119'})['error'] == 'data')
+                x = post({'action': 'add', 'id': '0'*36, 'code': 'aed119', 'at': 'bad', 'scores': {'safe': 999}}); ok('分數不能超過配分', x['ok'] and rows()[1][5] == 10, x)
+                pg.check('#mPlay'); pg.click('#desk'); W(400); pg.mouse.click(600, 520); until(pg, 'safe'); ok('練習不評分', pg.evaluate('__xr.exam===null')); pg.click('#back'); W(500); ok('練習不上傳', len(rows()) == 2 and not pg.is_visible('#card'))
+        finally: gas.terminate()
     if MODE in ('all', 'flow'):
         # 新流程的規則：提示框不跑、看不夠不過關、碰到傷者重來、太早按不行
         pg = page(True); pg.click('#xr'); pg.evaluate(HELP); W = lambda ms=400: pg.wait_for_timeout(ms); W(600); PP = lambda: pg.evaluate('wpos(__xr.panel.g)'); dist = lambda a, b: sum((x - y) ** 2 for x, y in zip(a, b)) ** .5
@@ -315,7 +360,7 @@ def run(p, args):
         pg.evaluate('y=>lookYaw(y+.95)', y); W(2500); ok('只看左邊不過關，提示框停在原地', step(pg) == 'safe' and dist(a, PP()) < .02); ok('箭頭指向右邊', pg.evaluate('__xr.arrow.visible')); pg.screenshot(path=OUT/'flow1_safe.png'); pg.evaluate('y=>lookYaw(y-.95)', y); until(pg, 'tap'); ok('左右都看過才過關', True)
         S = '[.9,1.35,-.3]'; at = pg.evaluate(f'bpos(...{S})'); pg.evaluate('p=>look(p,bpos(0,.2,-.3))', at); W(2500); pg.screenshot(path=OUT/'flow2_tap.png'); a = PP(); r = pg.evaluate("""()=>{const T=__xr.THREE,c=__xr.camera.getWorldPosition(new T.Vector3()),ray=new T.Raycaster(c,new T.Vector3(...bpos(0,.2,-.3)).sub(c).normalize());return ray.intersectObject(__xr.panel.g,true).length;}"""); ok('提示框不擋胸口', r == 0, r)
         pg.evaluate('aimAt(wpos(__xr.shoulders[0]),bpos(0,0,0))'); W(1200); ok('只拍一邊不過關', step(pg) == 'tap'); pg.evaluate('aimAt(wpos(__xr.shoulders[1]),bpos(0,0,0))'); until(pg, 'breath')
-        pg.evaluate('y=>lookYaw(y+2)', y); W(2500); pg.evaluate('p=>look(p,bpos(0,.2,-.3))', at); W(3000); pg.screenshot(path=OUT/'flow3_breath.png'); ok('看呼吸要滿 10 秒', step(pg) == 'breath' and pg.evaluate('__xr.RULE.breath') == 10); pg.evaluate('__xr.RULE.breath=2'); pg.wait_for_function("__xr.step==='call'", timeout=90000)
+        pg.evaluate('y=>lookYaw(y+2)', y); W(2500); pg.evaluate('p=>look(p,bpos(0,.2,-.3))', at); W(3000); pg.screenshot(path=OUT/'flow3_breath.png'); ok('看不到 5 秒不過關', step(pg) == 'breath' and pg.evaluate('__xr.RULE.breath') == 10); pg.evaluate('__xr.RULE.breath=2'); pg.wait_for_function("__xr.step==='call'", timeout=90000)
         ok('還沒看路人就不會開口', pg.evaluate('__xr.said.length') == 0); pg.evaluate('p=>look(p,wpos(__xr.port.people[1].g).map((v,i)=>i===1?1.3:v))', at); pg.wait_for_function("__xr.said.includes('call')", timeout=45000); W(300); pg.screenshot(path=OUT/'flow4_call.png'); pg.wait_for_function("__xr.said.includes('aed')", timeout=60000); pg.screenshot(path=OUT/'flow5_aed.png'); until(pg, 'find')
         ok('三句依序說', pg.evaluate('__xr.said.join()') == 'call,press,aed'); bk = pg.evaluate('(()=>{const h=dev.position,b=bpos(0,0,-.3),c=wpos(__xr.cab.g),u=[b[0]-h.x,b[2]-h.z],v=[c[0]-h.x,c[2]-h.z];return (u[0]*v[0]+u[1]*v[1])/Math.hypot(...u)/Math.hypot(...v)})()'); ok('AED 真的在玩家後面', bk < -.2, bk); W(500); pg.screenshot(path=OUT/'flow6_find.png'); ok('箭頭指路', pg.evaluate('__xr.arrow.visible'))
         pg.evaluate('look([dev.position.x,1.6,dev.position.z],wpos(__xr.cab.g))'); until(pg, 'open'); W(1500); pg.screenshot(path=OUT/'flow7_cab.png')

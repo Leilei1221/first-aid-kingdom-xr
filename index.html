@@ -10,9 +10,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#17303a;color:#fff;fon
 #start{position:fixed;inset:0;overflow:auto;display:flex;padding:24px;background:#17303a}
 #start main{margin:auto;max-width:620px;width:100%}
 h1{font-size:38px;line-height:1.3;margin:0 0 8px}p{margin:0 0 20px}
-button{font:700 22px/1.2 inherit;font-family:inherit;border:0;border-radius:14px;padding:18px 26px;cursor:pointer;color:#fff;background:#148a4a}
+button{font-family:inherit;font-weight:700;font-size:22px;line-height:1.2;border:0;border-radius:14px;padding:18px 26px;cursor:pointer;color:#fff;background:#148a4a}
 button:focus-visible{outline:4px solid #ffd34d;outline-offset:3px}button:disabled{background:#48606a;color:#b9c6cb;cursor:not-allowed}
-#desk{background:none;border:2px solid #9fc4b4}.row{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 14px}
+#desk,.line{background:none;border:2px solid #9fc4b4}.line{font-size:18px;padding:12px 18px}
+.fields label{display:flex;flex-direction:column;gap:4px;font-size:18px;flex:1 1 130px;min-width:0}select,input:not([type]){font-family:inherit;font-weight:600;font-size:22px;line-height:1.3;padding:12px;border-radius:10px;border:2px solid #9fc4b4;background:#fff;color:#17303a;width:100%}
+select:focus-visible,input:focus-visible{outline:4px solid #ffd34d;outline-offset:2px}#codeMsg{font-size:18px;color:#ffd98a;margin:0 0 8px}.rule{margin:0 0 20px}
+#card{background:#fff;color:#17303a;border-radius:18px;padding:20px 24px;margin:0 0 24px}#card h2{margin:0;font-size:24px}#card p{margin:0 0 8px}#cWho{font-size:22px;font-weight:700}#cTotal{font-size:44px;line-height:1.2;font-weight:800;color:#0f7a40}#card table{width:100%;border-collapse:collapse;font-size:18px;margin:0 0 12px}#card td{border-top:1px solid #d5dfdb;padding:6px 8px 6px 0;vertical-align:top}#card td:nth-child(2){white-space:nowrap;font-weight:700}#card td:nth-child(3){color:#a2411c}#card .note{font-size:16px;color:#51666d}#card .line{color:#17303a}
+#queue{border:2px solid #ffc27d;border-radius:14px;padding:14px 18px;margin:0 0 20px}.row{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 14px}
 .opt{display:flex;gap:12px;align-items:center;margin:0 0 14px;cursor:pointer}.opt small{display:block;font-size:16px;line-height:1.4;color:#bfd6cd}fieldset{border:0;margin:0 0 6px;padding:0}legend{padding:0;margin:0 0 8px;font-weight:700}.opt input{width:28px;height:28px;flex:none;accent-color:#2bbf74}
 #state{font-size:17px;color:#bfd6cd}#msg{color:#ffc27d}ul{margin:0;padding-left:1.2em;font-size:18px}
 #help{position:fixed;left:12px;right:12px;bottom:12px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:16px;pointer-events:none}
@@ -23,14 +27,25 @@ button:focus-visible{outline:4px solid #ffd34d;outline-offset:3px}button:disable
 <body>
 <div id="view"></div>
 <div id="start"><main>
+<section id="card" hidden aria-label="考試成績"><h2>考試成績</h2><p id="cWho"></p><p id="cTotal"></p><table><tbody id="cRows"></tbody></table><p id="cInfo" role="status"></p><p class="note">壓胸與喊話沒有列入評分。</p><button id="cClose" class="line">關閉成績單</button></section>
+<div id="queue" hidden><span id="queueText"></span> <button id="resend" class="line">再上傳一次</button> <span id="queueMsg" role="status"></span></div>
 <h1>急救王國 透視解謎</h1>
 <p>試驗版：有人倒在藍堡港口的廣場上。先看環境、確認反應和呼吸、向路人求救，再用 AED 完成第一次電擊。</p>
-<div class="row"><button id="xr" disabled>戴眼鏡開始</button><button id="desk">用滑鼠預覽</button></div>
+<fieldset><legend>練習或考試</legend>
+<label class="opt"><input type="radio" name="mode" id="mPlay" value="play" checked><span>練習<small>每一步都有提示，不記成績</small></span></label>
+<label class="opt"><input type="radio" name="mode" id="mExam" value="exam"><span>考試<small>沒有步驟提示，每個動作都評分，成績會上傳給老師</small></span></label></fieldset>
+<div id="examBox" hidden>
+<div class="row fields"><label>年級<select id="xGrade"><option value="">選擇</option><option value="一年">一年級</option><option value="二年">二年級</option><option value="三年">三年級</option></select></label>
+<label>班級<select id="xClass"><option value="">選擇</option></select></label><label>座號<select id="xSeat"><option value="">選擇</option></select></label></div>
+<div class="row fields"><label>姓名<input id="xName" maxlength="20" autocomplete="off"></label><label>考試代碼<input id="xCode" maxlength="20" autocomplete="off" autocapitalize="none"></label></div>
+<p id="codeMsg" role="status"></p>
+<ul class="rule"><li>一次做對得滿分，錯一次或看過提示得一半，錯兩次以上 0 分。</li><li>卡住約 20 秒會出現提示。用時只記錄，不扣分。</li><li>中途離開也會送出成績，沒做的項目 0 分。</li><li>班級、座號、姓名和成績會送到老師的試算表。</li></ul></div>
 <fieldset><legend>選場景</legend>
 <label class="opt"><input type="radio" name="place" id="pPlaza" value="plaza" checked><span>藍堡港口廣場<small>整個人走進廣場，看不到真的教室</small></span></label>
 <label class="opt"><input type="radio" name="place" id="pRoom" value="room"><span>教室＋港口窗景<small>看得到真的教室，牆上開一扇窗</small></span></label>
 <label class="opt"><input type="radio" name="place" id="pNone" value="none"><span>只有教室<small>沒有佈景，只有三位路人</small></span></label></fieldset>
 <label class="opt"><input type="checkbox" id="manikin"><span>配合假人練習<small>要有一個平躺的假人。看著假人就好，地板會出現格線，自動找到假人，不用按扳機。選廣場時，先看著教室找，按「對準了」才變成廣場</small></span></label>
+<div class="row"><button id="xr" disabled>戴眼鏡開始</button><button id="desk">用滑鼠預覽</button></div>
 <p id="state" role="status">正在檢查裝置…</p><p id="msg" role="alert"></p>
 <ul><li>先清出約 2 公尺見方的空地，移開椅子和電線。</li><li>過程中會轉身、走動、蹲下，旁邊請有人陪同；選廣場時看不到真的桌椅，更要有人看著。假人配廣場時，眼鏡的安全邊界可能不會出現；走太遠廣場會自動淡掉，請先停下來。</li><li>過程中要把雙手往兩側張開，開始前先確認伸手碰不到別人和桌椅。</li><li>路人和 AED 的聲音是老師本人聲音的 AI 合成。</li><li>想離開時：徒手就把左手掌心轉向自己，用右手碰「離開」；拿手把就按住左手的 X 鍵 2 秒。也可以短按右手把的 Meta 鍵叫出系統選單。</li><li>覺得頭暈就立刻拿下眼鏡休息。</li><li>這是遊戲練習，不能代替實際的急救訓練。</li></ul>
 </main></div>
